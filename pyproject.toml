@@ -1,0 +1,33 @@
+[project]
+name = "inertia"
+version = "0.1.0"
+description = "Team inertia's AI driver for the Cognition Grand Prix"
+readme = "README.md"
+# The official worker image runs Python 3.12 with PyTorch 2.6.0 (CUDA 12.4).
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies of the submitted policy. The official worker does not
+# install these: they must already be in its image, so keep this list minimal.
+dependencies = [
+    "numpy>=1.26,<3",
+]
+
+[dependency-groups]
+# Training only: never needed by the submitted policy at inference time.
+train = [
+    "torch==2.6.0",
+    "torchvision==0.21.0",
+]
+
+[tool.uv]
+# The official runner imports `driver:Drive` and `participants` straight from
+# the source tree root, so this project is not built or installed as a package.
+package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true

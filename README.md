@@ -14,14 +14,19 @@ Train a starter driver on onboard video, speed, car state and opponent radar, th
 
 ## Start here
 
-For local development, use Python 3.10 or newer from this repository root:
+This project uses [uv](https://docs.astral.sh/uv/). From this repository root:
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m participants.selftest
+uv sync                    # Python 3.12 + runtime deps (numpy), matching the official worker
+uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
+uv run python -m participants.selftest
 ```
+
+Keep the flat layout: the official runner imports `driver:Drive` and the
+`participants` package directly from the source tree root without installing
+anything, so the code is not moved into a `src/` package. Runtime dependencies
+in `pyproject.toml` must already exist in the official image (Python 3.12,
+PyTorch 2.6.0, NumPy); the `train` group is for training only.
 
 The smoke test trains, saves, reloads and drives a checkpoint from scratch. A successful run prints JSON with `"valid": true` and `"reason": "completed"`. It does not use a cloud account or download a model.
 
@@ -34,7 +39,7 @@ To start with ImageNet weights instead, [fine-tune the pretrained vision starter
 Train a toy checkpoint for local smoke tests:
 
 ```sh
-python -m participants.train --output toy.weights.json
+uv run python -m participants.train --output toy.weights.json
 ```
 
 ## Hardware and runtime

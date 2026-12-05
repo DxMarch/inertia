@@ -92,9 +92,9 @@ and selects Godot map-reference and recovery shards from Spielberg, Spa,
 Silverstone and Zandvoort. Use repeatable `--track` and `--segment` flags
 to narrow the input further.
 
-From **this starter checkout**, use a separate CUDA training environment.
-Choose a matching PyTorch and torchvision build for your NVIDIA driver;
-this example uses CUDA 12.8. The first fit downloads ImageNet weights;
+From **this starter checkout**, install the `train` dependency group with uv.
+It pins PyTorch 2.6.0 and torchvision 0.21.0 (CUDA 12.4 wheels on Linux), the
+same PyTorch as the official image. The first fit downloads ImageNet weights;
 export and worker startup use local files only.
 
 ```sh
@@ -102,16 +102,13 @@ STARTER="$PWD"
 SCORING="$HOME/gp-scoring"  # full Grand Prix scoring checkout
 OUT="$HOME/gp-pretrained"
 DATASET="$HOME/gp-dataset"  # directory with manifest.json and shards/
-python3 -m venv "$OUT/venv"
-TRAIN_PY="$OUT/venv/bin/python"
-"$TRAIN_PY" -m pip install --index-url https://download.pytorch.org/whl/cu128 \
-  torch==2.8.0 torchvision==0.23.0
-"$TRAIN_PY" -m pip install -r requirements.txt
+uv sync --group train
+TRAIN_PY="uv run --group train python"
 export PYTHONPATH="$SCORING" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 
-"$TRAIN_PY" -m participants.pretrained_train fit --dataset "$DATASET" \
+$TRAIN_PY -m participants.pretrained_train fit --dataset "$DATASET" \
   --output "$OUT/pretrained.pt"
-"$TRAIN_PY" -m participants.pretrained_train export --checkpoint "$OUT/pretrained.pt" \
+$TRAIN_PY -m participants.pretrained_train export --checkpoint "$OUT/pretrained.pt" \
   --output "$OUT/weights"
 ```
 

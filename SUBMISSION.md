@@ -164,7 +164,7 @@ fresh, unchanged export, with your Git author identity already configured:
 ```sh
 git -C "$STARTER" init
 git -C "$STARTER" add .gitignore README.md PRACTICE.md ROOKIE.md RULES.md SUBMISSION.md TRAINING.md \
-  driver.py driving-dataset-card.md 'participants/*.py' requirements.txt test_grand_prix.py
+  driver.py driving-dataset-card.md 'participants/*.py' pyproject.toml uv.lock test_grand_prix.py
 git -C "$STARTER" commit -m "Pin starter policy for local rehearsal"
 git -C "$STARTER" rev-parse HEAD
 ```

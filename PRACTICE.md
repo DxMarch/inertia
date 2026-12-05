@@ -34,11 +34,9 @@ policy.
 Run these commands from this repository root.
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m participants.train --output toy.weights.json
-python -m participants.practice --weights toy.weights.json
+uv sync
+uv run python -m participants.train --output toy.weights.json
+uv run python -m participants.practice --weights toy.weights.json
 ```
 
 The runner prints a JSON lap result. A valid result reports `completed`, at least one lap of progress and a simulated lap time. An off-track excursion, invalid steering output or step limit produces `"valid": false`, a reason, no lap time and a nonzero exit code. A checkpoint that cannot be loaded is a command error.
@@ -46,7 +44,7 @@ The runner prints a JSON lap result. A valid result reports `completed`, at leas
 For a single train-and-lap smoke test, run:
 
 ```sh
-python -m participants.selftest
+uv run python -m participants.selftest
 ```
 
 ## Public Spielberg practice
