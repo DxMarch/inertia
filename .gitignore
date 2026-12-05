@@ -221,3 +221,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Cognition Grand Prix: keep weights, datasets and run outputs out of the source repo
+# (weights go to the Hugging Face model repo; GitHub tree limit is 100 MiB)
+/toy.weights.json
+/weights/
+*.weights.json
+*.npz
+*.pt
+*.pth
+*.safetensors
+*.zip
+gp-dataset/
+gp-training/
+gp-weights/
+simulation/out/
