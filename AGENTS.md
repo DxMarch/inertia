@@ -1,7 +1,7 @@
 # Agent instructions
 
 Team inertia's AI driver for the Cognition Grand Prix. Read
-[CHALLENGE.md](CHALLENGE.md) for the event format and [SUBMISSION.md](SUBMISSION.md)
+[docs/CHALLENGE.md](docs/CHALLENGE.md) for the event format and [docs/SUBMISSION.md](docs/SUBMISSION.md)
 for the policy contract.
 
 ## Changing this file
@@ -21,10 +21,18 @@ keeping, but never edit it without the team's explicit approval.
 
 ## Repository layout
 
-- Keep the flat layout. The official runner imports `driver:Drive` and the
-  `participants` package from the repo root without installing anything, so
-  don't move code into `src/` or rely on the project being installed.
-- `driver.py` must bind `Drive` by name (define, assign or re-export it).
+- `driver.py` is the official entry point and must bind `Drive` by name.
+- Our code lives in `inertia/` (`perception/`, `strategy/`, `training/`, `tools/`).
+- `participants/` is the template's starter code. Treat it as reference and
+  don't edit it, so upstream template updates can be copied in cleanly.
+- The runner imports from the repo root without installing anything: no
+  `src/` layout, and nothing may rely on the project being installed.
+- Race-time code must never import from `inertia/training/`.
+
+## Checks
+
+- Before committing, run `uv run ruff check .`, `uv run ruff format .` and
+  `uv run mypy`. CI runs the same checks plus the starter selftest.
 
 ## Submission constraints
 
