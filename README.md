@@ -1,7 +1,7 @@
 # Inertia
 
 Team Inertia's AI driver for the Cognition Grand Prix (momenTUM hackathon).
-See [CHALLENGE.md](CHALLENGE.md) for the event format, rounds and race rules.
+See [CHALLENGE.md](docs/CHALLENGE.md) for the event format, rounds and race rules.
 
 Based on the [contestant starter template](https://github.com/Zakee47/cognition-grand-prix-contestant-template)
 at commit `f33ce53490f4aef418cb8ec6c62365c453a93b00`. The template's own documentation follows.
@@ -17,24 +17,45 @@ Train a starter driver on onboard video, speed, car state and opponent radar, th
 This project uses [uv](https://docs.astral.sh/uv/). From this repository root:
 
 ```sh
-uv sync                    # Python 3.12 + runtime deps (numpy), matching the official worker
+uv sync                    # Python 3.12, numpy, plus ruff and mypy (dev group)
 uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
 uv run python -m participants.selftest
 ```
 
-Keep the flat layout: the official runner imports `driver:Drive` and the
-`participants` package directly from the source tree root without installing
-anything, so the code is not moved into a `src/` package. Runtime dependencies
+Checks (the same ones CI runs on every push to `main` and every pull request):
+
+```sh
+uv run ruff check .        # lint; add --fix to apply safe fixes
+uv run ruff format .       # format
+uv run mypy                # type-check inertia/ and driver.py
+```
+
+`participants/` is template code and is excluded from both tools. Mypy ignores
+the missing `simulation` package until we have the organizers' scoring checkout.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
+| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`, `tools/`. |
+| `participants/` | The template's starter code, kept unchanged as reference. |
+| `docs/` | [CHALLENGE.md](docs/CHALLENGE.md) and the template docs. |
+| `tests/` | Unit tests. Run with `uv run python -m unittest` (needs the scoring checkout on `PYTHONPATH`). |
+
+The official runner imports `driver:Drive`, `inertia` and `participants`
+directly from the repository root without installing anything, so there is no
+`src/` folder and nothing may rely on the project being installed. Runtime dependencies
 in `pyproject.toml` must already exist in the official image (Python 3.12,
 PyTorch 2.6.0, NumPy); the `train` group is for training only.
 
 The smoke test trains, saves, reloads and drives a checkpoint from scratch. A successful run prints JSON with `"valid": true` and `"reason": "completed"`. It does not use a cloud account or download a model.
 
-With the scoring checkout on `PYTHONPATH` as in [training](TRAINING.md#train-for-grand-prix-v1), run `"$PY" -m unittest` from this starter to test the Grand Prix observation and checkpoint path.
+With the scoring checkout on `PYTHONPATH` as in [training](docs/TRAINING.md#train-for-grand-prix-v1), run `"$PY" -m unittest` from this starter to test the Grand Prix observation and checkpoint path.
 
-For the public circuits, [train the Grand Prix starter](TRAINING.md#train-for-grand-prix-v1) on your allocated GPU using the same 320×240 Godot onboard view as the competition. Race 1 uses real circuit widths (roughly 12–15 m) in both physics and the onboard view. Retrain with the [current garage dataset](driving-dataset-card.md#download-and-verify) or regenerate examples on the new geometry; don't mix in old-width data. The toy checkpoint below only runs the lightweight starter track.
+For the public circuits, [train the Grand Prix starter](docs/TRAINING.md#train-for-grand-prix-v1) on your allocated GPU using the same 320×240 Godot onboard view as the competition. Race 1 uses real circuit widths (roughly 12–15 m) in both physics and the onboard view. Retrain with the [current garage dataset](docs/driving-dataset-card.md#download-and-verify) or regenerate examples on the new geometry; don't mix in old-width data. The toy checkpoint below only runs the lightweight starter track.
 
-To start with ImageNet weights instead, [fine-tune the pretrained vision starter](TRAINING.md#fine-tune-a-pretrained-vision-encoder). It learns steering and target speed on your GPU, then exports a standalone NumPy checkpoint that runs on CPU without network access.
+To start with ImageNet weights instead, [fine-tune the pretrained vision starter](docs/TRAINING.md#fine-tune-a-pretrained-vision-encoder). It learns steering and target speed on your GPU, then exports a standalone NumPy checkpoint that runs on CPU without network access.
 
 Train a toy checkpoint for local smoke tests:
 
@@ -49,8 +70,8 @@ uv run python -m participants.train --output toy.weights.json
 - **Action deadline:** The race allows 50 ms of wall-clock time per action request/reply, including transport, worker-side decoding, policy execution and sending the reply. It is not a model-only inference budget and does not include rendering the frame. Grand Prix practice and qualifying use a 100 ms action deadline.
 - **Artifact limits:** The GitHub source tree and the Hugging Face model tree each have a 100 MiB total limit, a 25 MiB per-file limit and a 2,000-file limit.
 - **Startup:** The preflight startup handshake has a 10-second timeout; practice, qualifying and race use 15 seconds. The worker must import the entry point, construct the policy if it is a class, and finish any `load(weights_dir)` before it reports ready. Sandbox provisioning is outside the handshake timer.
-- **Policy I/O:** At each control tick, the worker receives a 320×240 RGB `uint8` frame, speed in m/s, tick and phase, plus previous-frame history when available, four opponent slots, and optional car state, tyre wear and race situation. Return an `Action` with steering in radians and a nonnegative target speed in m/s, plus optional `pit_request` and `pit_compound` fields. See the [full policy contract](SUBMISSION.md).
-- **Practice and submission:** During the [15-minute wall-clock portal practice window](PRACTICE.md#portal-practice), you can replace your [pinned submission](#submission-shape) before the cutoff. The latest entry locks when qualifying starts, and the qualifying grid sets the race start order.
+- **Policy I/O:** At each control tick, the worker receives a 320×240 RGB `uint8` frame, speed in m/s, tick and phase, plus previous-frame history when available, four opponent slots, and optional car state, tyre wear and race situation. Return an `Action` with steering in radians and a nonnegative target speed in m/s, plus optional `pit_request` and `pit_compound` fields. See the [full policy contract](docs/SUBMISSION.md).
+- **Practice and submission:** During the [15-minute wall-clock portal practice window](docs/PRACTICE.md#portal-practice), you can replace your [pinned submission](#submission-shape) before the cutoff. The latest entry locks when qualifying starts, and the qualifying grid sets the race start order.
 
 ## Submission shape
 
@@ -59,8 +80,8 @@ uv run python -m participants.train --output toy.weights.json
 - In the [team garage](https://cognition-grand-prix.vercel.app/garage), submit the GitHub source repository root URL and its full 40-character hexadecimal commit SHA, plus the Hugging Face model repository root URL and its own full 40-character hexadecimal commit SHA.
 - Make both repositories accessible to the organizers. The model repository may be private but must not be gated. The portal verifies the pins after issuing the receipt. Keep trained weights and secrets out of the source repository.
 
-Read the [practice rules](RULES.md), the [practice guide](PRACTICE.md), and the [policy contract and submission checklist](SUBMISSION.md) before replacing the starter model.
-If you started from a plain export, follow the [local Git pin and intake rehearsal](SUBMISSION.md#local-intake-rehearsal) before publishing anything.
+Read the [practice rules](docs/RULES.md), the [practice guide](docs/PRACTICE.md), and the [policy contract and submission checklist](docs/SUBMISSION.md) before replacing the starter model.
+If you started from a plain export, follow the [local Git pin and intake rehearsal](docs/SUBMISSION.md#local-intake-rehearsal) before publishing anything.
 
 ## What to change
 

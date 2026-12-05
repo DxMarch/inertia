@@ -1,6 +1,7 @@
 import unittest
 
 import numpy as np
+from simulation.grand_prix.policy import CarState, Observation, RaceSituation
 
 from driver import drive
 from participants.tyre_strategy import (
@@ -8,7 +9,6 @@ from participants.tyre_strategy import (
     choose_starting_tyre,
     recommend_pit_action,
 )
-from simulation.grand_prix.policy import CarState, Observation, RaceSituation
 
 
 class TyreStrategyTest(unittest.TestCase):
@@ -53,34 +53,76 @@ class TyreStrategyTest(unittest.TestCase):
     def test_recommend_pit_action_triggers_near_cliff_and_final_window_lap(self):
         frame = np.zeros((16, 16, 3), dtype=np.uint8)
         worn_situation = RaceSituation(
-            2, 4, 10, 2.0, 3.0, 0.72, True, "pending", False, False,
-            tyre_compound="soft", tyre_age_laps=3.5, compounds_used=("soft",),
-            track_degradation=1.25, track_abrasion=1.15, two_compound_satisfied=False,
+            2,
+            4,
+            10,
+            2.0,
+            3.0,
+            0.72,
+            True,
+            "pending",
+            False,
+            False,
+            tyre_compound="soft",
+            tyre_age_laps=3.5,
+            compounds_used=("soft",),
+            track_degradation=1.25,
+            track_abrasion=1.15,
+            two_compound_satisfied=False,
         )
-        obs = Observation(frame, 5.0, 100, "race", 0.65, situation=worn_situation,
-                          car_state=CarState(0.0, 0.65, 0, "soft"))
+        obs = Observation(
+            frame, 5.0, 100, "race", 0.65, situation=worn_situation, car_state=CarState(0.0, 0.65, 0, "soft")
+        )
         pit, compound = recommend_pit_action(obs)
         self.assertTrue(pit)
         self.assertIn(compound, ("medium", "hard"))
 
         fresh_situation = RaceSituation(
-            2, 2, 10, 2.0, 3.0, 0.98, True, "pending", False, False,
-            tyre_compound="medium", tyre_age_laps=1.1, compounds_used=("medium",),
-            track_degradation=0.85, track_abrasion=0.85, two_compound_satisfied=False,
+            2,
+            2,
+            10,
+            2.0,
+            3.0,
+            0.98,
+            True,
+            "pending",
+            False,
+            False,
+            tyre_compound="medium",
+            tyre_age_laps=1.1,
+            compounds_used=("medium",),
+            track_degradation=0.85,
+            track_abrasion=0.85,
+            two_compound_satisfied=False,
         )
-        obs_fresh = Observation(frame, 5.0, 20, "race", 0.15, situation=fresh_situation,
-                                car_state=CarState(0.0, 0.15, 0, "medium"))
+        obs_fresh = Observation(
+            frame, 5.0, 20, "race", 0.15, situation=fresh_situation, car_state=CarState(0.0, 0.15, 0, "medium")
+        )
         self.assertEqual(recommend_pit_action(obs_fresh), (False, None))
 
     def test_pit_compound_uses_actual_track_length(self):
         frame = np.zeros((16, 16, 3), dtype=np.uint8)
         situation = RaceSituation(
-            2, 5, 10, 2.0, 3.0, 0.72, True, "pending", False, False,
-            tyre_compound="medium", tyre_age_laps=4.5, compounds_used=("medium",),
-            track_degradation=1.0, track_abrasion=1.0, two_compound_satisfied=False,
+            2,
+            5,
+            10,
+            2.0,
+            3.0,
+            0.72,
+            True,
+            "pending",
+            False,
+            False,
+            tyre_compound="medium",
+            tyre_age_laps=4.5,
+            compounds_used=("medium",),
+            track_degradation=1.0,
+            track_abrasion=1.0,
+            two_compound_satisfied=False,
         )
-        obs = Observation(frame, 5.0, 100, "race", 0.75, situation=situation,
-                          car_state=CarState(0.0, 0.75, 0, "medium"))
+        obs = Observation(
+            frame, 5.0, 100, "race", 0.75, situation=situation, car_state=CarState(0.0, 0.75, 0, "medium")
+        )
         # Short track favors soft for remaining 5 laps; very long track favors hard.
         _, short_pick = recommend_pit_action(obs, track_length_m=220.0)
         _, long_pick = recommend_pit_action(obs, track_length_m=650.0)

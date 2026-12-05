@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from simulation.grand_prix.policy import Observation
 
 from participants.pretrained_policy import CHECKPOINT, Driver, predict, resize_frames
-from simulation.grand_prix.policy import Observation
 
 
 class PretrainedWorkerTest(unittest.TestCase):
@@ -82,7 +82,7 @@ class PretrainedTrainingTest(unittest.TestCase):
             worker = Driver()
             worker.load(weights)
             self.assertEqual([p.name for p in weights.iterdir()], [CHECKPOINT])
-            actual = [predict(frame, speed.item(), worker.weights) for frame, speed in zip(frames, speeds)]
+            actual = [predict(frame, speed.item(), worker.weights) for frame, speed in zip(frames, speeds, strict=True)]
             np.testing.assert_allclose(actual, expected, atol=2e-6, rtol=2e-5)
             action = worker.drive(Observation(frames[0], speeds[0].item(), 0, "practice"))
             self.assertAlmostEqual(action.steering_rad, float(np.clip(actual[0][0], -1, 1)) * 0.4)

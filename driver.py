@@ -1,6 +1,6 @@
-"""Default official entry point for the lightweight contestant starter."""
+"""Official entry point (`driver:Drive`). The runner imports this from the repo root."""
 
-from participants.worker_policy import Driver
+from inertia.driver import Driver
 
 Drive = Driver
 drive = Drive()

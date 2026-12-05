@@ -35,7 +35,7 @@ object to choose a compound before driving (default: `"medium"`).
 `track_abrasion`, `available_compounds`, `compounds`,
 `pit_window_start_lap`, `pit_window_end_lap`, `mandatory_pit` and
 `mandatory_two_compounds`.
-See [`participants/tyre_strategy.py`](participants/tyre_strategy.py).
+See [`participants/tyre_strategy.py`](../participants/tyre_strategy.py).
 
 Return `Action(steering_rad, target_speed_mps, pit_request=True, pit_compound="hard")`
 (or choose `"soft"` or `"medium"`) to queue a stop at the next eligible pit
@@ -73,11 +73,11 @@ a subsequent worker-not-ready error is not evidence of a second slow action.
 
 The official Python worker decodes the JSON-lines request for you. It carries `shape` and base64-encoded current RGB bytes in `frame`, with `opponents` and optional `car_state`, `situation`, and `tyre_wear`. `has_previous_frame: true` tells the worker to reuse the preceding current frame from the same contiguous tick stream; a second image is not sent on the wire.
 
-The included [`participants/worker_policy.py`](participants/worker_policy.py) loads a single `grand-prix.weights.npz`, `rookie.weights.npz`, `track.weights.npz`, or `toy.weights.json` from the supplied local directory. The Grand Prix policy uses NumPy at inference; PyTorch is only needed to fit weights.
+The included [`participants/worker_policy.py`](../participants/worker_policy.py) loads a single `grand-prix.weights.npz`, `rookie.weights.npz`, `track.weights.npz`, or `toy.weights.json` from the supplied local directory. The Grand Prix policy uses NumPy at inference; PyTorch is only needed to fit weights.
 
 ## CPU-safe weight loading
 
-Use [`participants/cpu_safe_loading_example.py`](participants/cpu_safe_loading_example.py) as the reference pattern for PyTorch-style checkpoints. The important properties are:
+Use [`participants/cpu_safe_loading_example.py`](../participants/cpu_safe_loading_example.py) as the reference pattern for PyTorch-style checkpoints. The important properties are:
 
 1. read only files already inside `weights_dir`;
 2. call `torch.load(..., map_location=torch.device("cpu"), weights_only=True)`;
@@ -163,8 +163,8 @@ fresh, unchanged export, with your Git author identity already configured:
 
 ```sh
 git -C "$STARTER" init
-git -C "$STARTER" add .gitignore README.md PRACTICE.md ROOKIE.md RULES.md SUBMISSION.md TRAINING.md \
-  driver.py driving-dataset-card.md 'participants/*.py' pyproject.toml uv.lock test_grand_prix.py
+git -C "$STARTER" add .gitignore README.md docs driver.py inertia participants \
+  pyproject.toml uv.lock tests
 git -C "$STARTER" commit -m "Pin starter policy for local rehearsal"
 git -C "$STARTER" rev-parse HEAD
 ```

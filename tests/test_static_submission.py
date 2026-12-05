@@ -1,14 +1,15 @@
+import json
+import sys
+import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
-from participants import check_submission
 from simulation.grand_prix.submissions.artifacts import hash_tree
+
+from participants import check_submission
 
 
 class StaticSubmissionTest(unittest.TestCase):
@@ -37,13 +38,26 @@ class StaticSubmissionTest(unittest.TestCase):
         (self.source / "policy.py").write_text("class Driver: pass\n")
         digest = f"sha256:{hash_tree(self.weights).sha256}"
         receipt = self.source.parent / "receipt.json"
-        receipt.write_text(json.dumps({
-            "schema": 1, "attempt_id": "a" * 32, "submission_id": "b" * 32,
-            "round_id": "1", "team_id": "1", "received": 1000, "queued_at": 1000,
-            "mode": "time_trial", "hidden": False, "receipt": "c" * 64,
-            "code_repo": "https://github.com/team/policy", "code_sha": "d" * 40,
-            "weights_repo": str(self.weights), "weights_sha": digest,
-        }))
+        receipt.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "attempt_id": "a" * 32,
+                    "submission_id": "b" * 32,
+                    "round_id": "1",
+                    "team_id": "1",
+                    "received": 1000,
+                    "queued_at": 1000,
+                    "mode": "time_trial",
+                    "hidden": False,
+                    "receipt": "c" * 64,
+                    "code_repo": "https://github.com/team/policy",
+                    "code_sha": "d" * 40,
+                    "weights_repo": str(self.weights),
+                    "weights_sha": digest,
+                }
+            )
+        )
         status, output, _ = self.run_check("--receipt", str(receipt), "--weights-sha", digest)
         self.assertEqual(status, 0)
         self.assertIn(digest, output)
@@ -61,8 +75,7 @@ class StaticSubmissionTest(unittest.TestCase):
 
     def test_smoke_executes_policy_after_static_validation(self):
         self.driver.write_text(
-            "from simulation.grand_prix.policy import Action\n"
-            "def Drive(observation): return Action(0.0, 0.0)\n"
+            "from simulation.grand_prix.policy import Action\ndef Drive(observation): return Action(0.0, 0.0)\n"
         )
         status, output, error = self.run_check("--smoke")
         self.assertEqual(status, 0, error)
