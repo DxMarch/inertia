@@ -1,0 +1,55 @@
+# Agent instructions
+
+Team inertia's AI driver for the Cognition Grand Prix. Read
+[CHALLENGE.md](CHALLENGE.md) for the event format and [SUBMISSION.md](SUBMISSION.md)
+for the policy contract.
+
+## Changing this file
+
+Suggest additions to this file when a discussion settles something worth
+keeping, but never edit it without the team's explicit approval.
+
+## Environment
+
+- Use uv: `uv sync` for runtime deps, `uv sync --group train` for PyTorch.
+  Run everything with `uv run`. Don't use pip, venv or requirements.txt.
+- Python 3.12 and PyTorch 2.6.0 match the official worker image. Don't change
+  these pins without a reason.
+- Most modules import `simulation.grand_prix.*` from the organizers' scoring
+  checkout, which is not in this repo. Put it on `PYTHONPATH` to run them.
+  `participants.selftest` works without it.
+
+## Repository layout
+
+- Keep the flat layout. The official runner imports `driver:Drive` and the
+  `participants` package from the repo root without installing anything, so
+  don't move code into `src/` or rely on the project being installed.
+- `driver.py` must bind `Drive` by name (define, assign or re-export it).
+
+## Submission constraints
+
+- The policy runs offline: no network, no environment variables, no secrets.
+  `load(weights_dir)` may read only files inside `weights_dir`.
+- Startup (import, construct, `load`) must finish within 10 s for preflight and
+  15 s for practice, qualifying and the race.
+- Each action must return within 50 ms wall-clock in the race (100 ms in
+  practice and qualifying), including transport. In the race all cars share one
+  H100, so leave plenty of headroom and measure latency with traffic.
+- Runtime dependencies must already exist in the official image (Python 3.12,
+  PyTorch 2.6.0, NumPy). Don't add new runtime packages.
+- Every car must make at least one pit stop and use two dry compounds, or it
+  scores zero. Never remove or weaken the forced pit stop.
+- Rounds 5 and 6 are on hidden circuits. Don't hardcode track names, layouts or
+  lap-specific behaviour; the driver must generalise from the camera.
+
+## Data and weights
+
+- Weights go to the Hugging Face model repo, never to GitHub. Keep datasets,
+  checkpoints (`*.npz`, `*.pt`, `*.safetensors`) and run outputs out of git.
+- GitHub and Hugging Face trees are each limited to 100 MiB total, 25 MiB per
+  file and 2,000 files.
+- Submissions pin full 40-character commit SHAs for both repos.
+
+## Git
+
+- Don't push or commit without being asked.
