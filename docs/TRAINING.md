@@ -156,8 +156,9 @@ without changing registry artifacts or plug-ins.
 uv run python -m inertia.training.tune_cv_planner --run-dir runs/cv-planner-42
 ```
 
-The search uses all available CPU cores by default. It samples 16 parameter
-sets, then draws 8 local samples around the best. On Spielberg, Silverstone
+The search uses available CPU cores, capped at one worker per 2 GiB of
+available memory by default. It samples 16 parameter sets, then draws 8 local
+samples around the best. On Spielberg, Silverstone
 and Spa, it ranks clean completions first, then total lap time. The four
 fastest clean candidates are stress-tested at higher speed and lateral
 acceleration limits with a different camera seed. The selected candidate and

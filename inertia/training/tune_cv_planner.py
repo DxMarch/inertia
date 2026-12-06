@@ -19,6 +19,7 @@ _TRAIN_SEED = 0
 _MARGIN_SEED = 1
 _VALIDATION_SEED = 2
 _CUTOFF_S = 130.0
+_BYTES_PER_WORKER = 2 * 1024**3
 _BOUNDS = {
     "max_speed": (6.5, 8.0),
     "lateral_accel": (4.0, 7.5),
@@ -130,12 +131,38 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _available_memory_bytes() -> int | None:
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                _, kib, _ = line.split()
+                return int(kib) * 1024
+    except (OSError, ValueError):
+        pass
+    try:
+        pages = os.sysconf("SC_AVPHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if pages >= 0 and page_size > 0:
+            return pages * page_size
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
+
+
+def _default_workers() -> int:
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    available = _available_memory_bytes()
+    memory_workers = max(1, available // _BYTES_PER_WORKER) if available is not None else 1
+    return min(cores, memory_workers)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, default=Path("runs") / f"cv-planner-{time.time_ns()}")
     parser.add_argument("--seed", type=int, default=42, help="parameter sampling seed")
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    parser.add_argument("--workers", type=_positive_int, default=cores)
+    parser.add_argument(
+        "--workers", type=_positive_int, default=_default_workers(), help="default: limited by CPU and RAM"
+    )
     parser.add_argument("--random-count", type=_positive_int, default=16)
     parser.add_argument("--refine-count", type=_positive_int, default=8)
     args = parser.parse_args()
