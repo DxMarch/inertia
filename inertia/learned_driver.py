@@ -65,12 +65,21 @@ class Driver(BaselineDriver):
         if self.perception is None:
             raise RuntimeError("Call load(weights_dir) before driving")
         steer, curvature = self.perception.predict(observation.frame)
+        recovering = False
         if math.isfinite(steer) and math.isfinite(curvature):
             steer = min(0.4, max(-0.4, steer))
             grip = observation.situation.grip_fraction if observation.situation is not None else 1.0
-            steer, recovery_cap = _edge_recovery(observation.frame, steer, self.params.max_speed_mps)
+            recovered_steer, recovery_cap = _edge_recovery(observation.frame, steer, self.params.max_speed_mps)
+            recovering = (recovered_steer, recovery_cap) != (steer, self.params.max_speed_mps)
+            steer = recovered_steer
             speed = min(recovery_cap, self.params.target_speed(steer, curvature, grip, observation.speed_mps))
         else:
-            steer, speed = 0.0, 0.0
+            steer, curvature, grip, speed = 0.0, math.nan, 0.0, 0.0
+        speed = self._adjust_speed(observation, steer, curvature, grip, speed, recovering=recovering)
         pit_request, pit_compound = self._pit(observation)
         return Action(steer, speed, pit_request, pit_compound)
+
+    def _adjust_speed(
+        self, observation: Observation, steer: float, curvature: float, grip: float, live_speed: float, *, recovering: bool
+    ) -> float:
+        return live_speed
