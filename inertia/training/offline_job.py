@@ -17,7 +17,7 @@ from typing import Any
 
 import modal
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/repo")  # the container mounts it at /repo
 SIM = "git+https://github.com/Zakee47/cognition-grand-prix-sim@e91c1b4f0de0121402864c60c7b5cb87870888aa"
 app = modal.App("gp-offline-job")
 vol = modal.Volume.from_name("inertia-dataset")

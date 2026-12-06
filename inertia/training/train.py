@@ -70,6 +70,8 @@ def train(
         segments.append("dagger")
         extra: dict[str, list[np.ndarray]] = {k: [] for k in keys}
         extra_frames, extra_val = [], []
+        for d in dagger.split(","):  # an empty folder would leave the exported dagger_oracle head untrained
+            assert any(Path("/data/dagger", d).glob("*.npz")), f"no DAgger rollouts in /data/dagger/{d}"
         files = [f for d in dagger.split(",") for f in sorted(Path("/data/dagger", d).glob("*.npz"))]
         for i, f in enumerate(files):
             with np.load(f, allow_pickle=False) as z:
