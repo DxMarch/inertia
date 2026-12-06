@@ -29,12 +29,16 @@ from inertia.racesim.venue import RAMP_M, pit_lane
 PROJECT = Path(__file__).with_name("godot")
 # Scene colours are as the camera shows them on sunlit flat ground (GP1 replay samples),
 # not albedos; `_albedo` inverts server.gd's lighting, measured by rendering flat grey scenes.
-GRASS = (100, 108, 50)
-TARMAC = (58, 51, 46)
+GRASS = (75, 101, 63)
+TARMAC = (105, 90, 93)  # the dataset's mauve-grey road
+PIT_TARMAC = (108, 100, 124)  # the dataset's lilac pit lane
 LINE = (236, 236, 234)
 LINE_WIDTH_M = 0.035
-SPECKLE_MEAN = 0.8  # mean of the gravel noise ramp in server.gd (0.6 to 1.0)
-SCENE_VERSION = 12  # bump when build_scene changes, to refresh cached scenes
+# Noise textures server.gd multiplies into a surface: (metres per 256-texel tile, darkest shade,
+# value-noise frequency per texel). Gravel is ~2 cm stones; the road has the dataset's ~0.5 m blotches.
+GRAVEL_SPECKLE = (5.0, 0.6, 0.9)
+ROAD_MOTTLE = (12.0, 0.55, 0.12)
+SCENE_VERSION = 18  # bump when build_scene changes, to refresh cached scenes
 # Fitted to the GP1 replay's 1280x720 chase cam on the Spielberg main straight: road-edge
 # vanishing point plus the car's rear-wheel width and wheel rows (docs/RACESIM.md).
 CHASE_HFOV_DEG = 97.0  # ~65 deg vertical at 16:9
@@ -64,7 +68,7 @@ def _albedo(shown: tuple[int, int, int]) -> tuple[int, int, int]:
 
 
 class _Mesh:
-    def __init__(self, roughness: float = 0.9, speckle: bool = False) -> None:
+    def __init__(self, roughness: float = 0.9, speckle: tuple[float, float, float] | None = None) -> None:
         self.speckle = speckle
         self.vertices: list[float] = []
         self.colours: list[int] = []
@@ -72,8 +76,9 @@ class _Mesh:
 
     def quad(self, a, b, c, d, shown: tuple[int, int, int]) -> None:
         colour = _albedo(shown)
-        if self.speckle:  # the noise texture averages SPECKLE_MEAN, so brighten to keep the mean shade
-            red, green, blue = (min(255, round(v / SPECKLE_MEAN)) for v in colour)
+        if self.speckle:  # brighten by the noise's mean shade to keep the colour on average
+            mean = (1 + self.speckle[1]) / 2
+            red, green, blue = (min(255, round(v / mean)) for v in colour)
             colour = (red, green, blue)
         # Godot lights a face by its winding: wind every quad the same way, as seen from above.
         if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0:
@@ -87,7 +92,7 @@ class _Mesh:
             "vertices": self.vertices,
             "colours": self.colours,
             "roughness": self.roughness,
-            "speckle": self.speckle,
+            "speckle": list(self.speckle) if self.speckle else None,
         }
 
 
@@ -98,7 +103,8 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     stations = np.arange(0.0, g.length_m, step).tolist()
     segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1).tolist()
     surface = _Mesh()
-    gravel = _Mesh(speckle=True)
+    gravel = _Mesh(speckle=GRAVEL_SPECKLE)
+    tarmac = _Mesh(speckle=ROAD_MOTTLE)
 
     def at(s: float, lateral: float, z: float = 0.0) -> tuple[float, float, float]:
         x, y, _ = g.point_at(s % g.length_m, lateral)
@@ -108,7 +114,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         s1 = s0 + step
         seg = segments[k]
         widths = g.width_at(s0)
-        surface.quad(
+        tarmac.quad(
             at(s0, -widths[0] + LINE_WIDTH_M),
             at(s1, -widths[0] + LINE_WIDTH_M),
             at(s1, widths[1] - LINE_WIDTH_M),
@@ -168,7 +174,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
             at(s1, lane_side * road, 0.008),
             at(s1, lane_side * outer, 0.008),
             at(s0, lane_side * outer, 0.008),
-            TARMAC,
+            PIT_TARMAC,
         )
         surface.quad(
             at(s0, lane_side * outer, 0.009),
@@ -188,22 +194,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         (cx - reach, cy + reach, -0.004),
         GRASS,
     )
-    hills = _Mesh(1.0)
-    radius = reach * 0.9
-    phases = rng.uniform(0, 2 * math.pi, 4)
-    n = 180
-    for i in range(n):
-        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
-        h0, h1 = (
-            6 + sum(amp * math.sin(f * a + p) for f, amp, p in zip((2, 5, 11, 3), (3, 2, 1, 1.5), phases, strict=True))
-            for a in (a0, a1)
-        )
-        p0, p1 = (
-            (cx + radius * math.cos(a0), cy + radius * math.sin(a0)),
-            (cx + radius * math.cos(a1), cy + radius * math.sin(a1)),
-        )
-        hills.quad((*p0, -0.01), (*p1, -0.01), (*p1, max(h1, 1.0)), (*p0, max(h0, 1.0)), (84, 112, 62))
-    return [ground.as_json(), surface.as_json(), gravel.as_json(), hills.as_json()]
+    return [ground.as_json(), tarmac.as_json(), surface.as_json(), gravel.as_json()]
 
 
 def camera_pose(

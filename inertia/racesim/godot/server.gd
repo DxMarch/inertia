@@ -102,11 +102,12 @@ func _mesh(part):
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_COLOR] = colours
-	if part.get("speckle", false):
-		# ground-plane UVs, one 256 px noise tile per 5 m (about 2 cm per texel)
+	var speckle = part.get("speckle")
+	if speckle != null:
+		# ground-plane UVs, one 256-texel noise tile per speckle[0] metres
 		var uvs := PackedVector2Array()
 		for v in vertices:
-			uvs.append(Vector2(v.x, v.z) * 0.2)
+			uvs.append(Vector2(v.x, v.z) / float(speckle[0]))
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -114,13 +115,16 @@ func _mesh(part):
 	material.vertex_color_use_as_albedo = true
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.roughness = float(part.get("roughness", 0.9))
-	if part.get("speckle", false):
-		# gravel: fine stone-sized noise (about 2 cm), shades from 0.6 to 1.0 of the vertex colour
+	# no sun glints: the dataset's ground keeps one shade whichever way the car faces
+	material.metallic_specular = 0.0
+	if speckle != null:
+		# value noise shading the vertex colour from speckle[1] up to 1.0
 		var noise := FastNoiseLite.new()
 		noise.noise_type = FastNoiseLite.TYPE_VALUE
-		noise.frequency = 0.9
+		noise.frequency = float(speckle[2])
+		var low := float(speckle[1])
 		var ramp := Gradient.new()
-		ramp.set_color(0, Color(0.6, 0.6, 0.6))
+		ramp.set_color(0, Color(low, low, low))
 		ramp.set_color(1, Color(1.0, 1.0, 1.0))
 		var texture := NoiseTexture2D.new()
 		texture.noise = noise
