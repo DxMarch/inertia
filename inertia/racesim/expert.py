@@ -216,10 +216,8 @@ class Expert:
         if self.pass_dir and (rival is None or rival.gap_m < -BODY_M):
             self.pass_dir = 0.0  # cleared it
         desired = line + self.cover
-        if self.pass_dir and rival is not None:  # clear every car we are passing, not just the nearest
-            passing = [t.lateral_m for t in traffic if -BODY_M < t.gap_m < 4]
-            edge = max(passing) if self.pass_dir > 0 else min(passing)
-            desired = edge + self.pass_dir * (CLEAR_M + 0.1)
+        if self.pass_dir and rival is not None:
+            desired = rival.lateral_m + self.pass_dir * (CLEAR_M + 0.1)
         reach = CLEAR_M + (0.1 if self.following else 0.0)  # hysteresis: no brake/throttle chatter
         # the car being passed only blocks us until we are out from behind it
         in_path = [
