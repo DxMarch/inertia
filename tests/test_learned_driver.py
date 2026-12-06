@@ -1,3 +1,4 @@
+import math
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
@@ -55,6 +56,43 @@ class LearnedDriverTest(unittest.TestCase):
         action = driver.drive(obs)
         self.assertEqual(action.steering_rad, 0.0)
         self.assertEqual(action.target_speed_mps, 0.0)
+
+    @patch("inertia.learned_driver._centerline")
+    @patch("inertia.learned_driver.Perception")
+    def test_edge_recovery_steers_inward_and_caps_speed(self, model, centerline):
+        model.return_value.predict.return_value = (0.0, 0.0)
+        driver = Driver(SpeedParams(lateral_accel_mps2=24.0))
+        driver.load(Path("weights"))
+        obs = Observation(np.zeros((120, 160, 3), dtype=np.uint8), 6.0, 0, "practice")
+        distances = np.array([1.0, 1.25, 1.5, 1.75])
+        for direction in (-1, 1):
+            with self.subTest(direction=direction):
+                centerline.return_value = distances, np.full(4, 0.60 * direction)
+                action = driver.drive(obs)
+                expected = math.atan(0.66 * 0.60 / (1.75**2 + 0.60**2))
+                self.assertAlmostEqual(action.steering_rad, expected * direction)
+                self.assertEqual(action.target_speed_mps, 5.5)
+
+        centerline.return_value = distances, np.array([0.60, 0.30, 0.0, -0.10])
+        action = driver.drive(obs)
+        self.assertEqual(action.steering_rad, 0.0)
+        self.assertEqual(action.target_speed_mps, driver.params.max_speed_mps)
+
+    @patch("inertia.learned_driver._centerline")
+    @patch("inertia.learned_driver.Perception")
+    def test_speed_respects_grip_limit_of_recovery_steering(self, model, centerline):
+        model.return_value.predict.return_value = (0.0, 0.0)
+        centerline.return_value = np.array([1.0, 1.25, 1.5, 1.75]), np.full(4, 0.60)
+        driver = Driver()
+        driver.load(Path("weights"))
+        obs = race_observation(lap=1, wear=0.0, stop_served=False)
+
+        action = driver.drive(obs)
+        self.assertGreater(action.steering_rad, 0.0)
+        grip = obs.situation.grip_fraction
+        expected = driver.params.target_speed(action.steering_rad, 0.0, grip, obs.speed_mps)
+        self.assertLess(expected, 5.5)
+        self.assertAlmostEqual(action.target_speed_mps, expected)
 
     def test_weights_cannot_be_loaded_from_outside_staged_directory(self):
         with TemporaryDirectory() as tmp:

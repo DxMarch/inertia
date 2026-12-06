@@ -4,7 +4,8 @@ The policy learns teacher steering in radians and unsigned road curvature in
 1/m from the [garage dataset](TRAINING.md), including both renderers. It uses
 a single 160×120 RGB frame, crops the sky inside the model, and augments
 training frames with colour jitter and horizontal flips. The model never
-learns the teachers' speed targets. Zandvoort stays out of training and tuning.
+learns the teachers' speed targets. Zandvoort stays out of CNN training and the
+original speed-parameter search.
 
 ## Train
 
@@ -27,8 +28,13 @@ The alternate entry point is `inertia.learned_driver:Driver`. It requires the
 exported TorchScript checkpoint and runs inference on the CPU, leaving the
 stock `driver:Drive` unchanged. Its speed limit scales as the square root of
 grip over curvature, also accounting for the requested steering angle.
-It reduces commanded speed further when entering a bend too fast and uses
-the stock tyre and mandatory-stop logic.
+It reduces commanded speed further when entering a bend too fast. If the
+camera's near-road center is substantially offset and agrees with the direction
+of the center farther ahead, the driver blends in a stronger inward correction
+and caps speed during recovery. It computes the grip-based speed limit from
+the steering angle it will actually send. Otherwise it leaves the CNN's
+steering and formula-based speed alone. The stock tyre and mandatory-stop logic
+is unchanged.
 
 ## Evaluate
 
@@ -64,7 +70,7 @@ curvature MAE on 14,573 held-out frames. A seed-0 genetic search evaluated 14
 speed configurations on Spielberg, Silverstone and Spa. The defaults use
 the fastest configuration that completed all three cleanly.
 
-| Public solo lap (seed 0) | Stock driver | Learned policy |
+| Original local solo lap (seed 0, before recovery guard) | Stock driver | Learned policy |
 | --- | ---: | ---: |
 | Spielberg | 77.02 s | 54.21 s |
 | Silverstone | 105.46 s | 76.90 s |
@@ -80,6 +86,21 @@ controller is tuned for lap time, not teacher speed agreement.
 Local CPU startup was 1.58 s and driving latency was 2.91 ms at p99 across
 362 Godot race frames with synthetic radar and race state. Neither check
 includes official worker transport or live portal practice.
+
+The original policy collided on Spa in the Modal factory run. With the same
+weights, seed 0 and a 130 s solo cutoff, learned perception with the recovery
+guard completed all four circuits and all eight laps in continuous two-lap
+stints, with no collisions or excursions:
+
+| Circuit | Modal solo before | Modal solo with recovery | Modal two-lap stint with recovery |
+| --- | ---: | ---: | ---: |
+| Spielberg | 54.10 s | 55.86 s | 55.86 / 56.91 s |
+| Silverstone | 77.13 s | 79.14 s | 79.14 / 80.00 s |
+| Spa | Collision at 55.22 s | 91.78 s | 91.78 / 91.20 s |
+| Zandvoort | 60.05 s | 59.90 s | 59.90 / 60.18 s |
+
+The solo tests and continuous stints do not simulate opponents, tyre wear,
+pit stops, or official worker transport.
 
 ## Lap-memory policy
 
@@ -107,8 +128,8 @@ Each JSON row reports both lap times, track-limit excursions and contacts
 (a solo wall collision ends the run). A null time means the lap did not finish.
 This test supplies a lap counter but no opponents, tyre wear or pit stops.
 
-With the checkpoint above and seed 0, both policies matched on lap one and
-completed it cleanly on all four circuits. Lap two:
+Before the recovery guard, with the checkpoint above and seed 0, both policies
+matched on lap one and completed it cleanly on all four circuits. Lap two:
 
 | Circuit | Learned | Lap memory | Excursions (learned / memory) | Contacts (learned / memory) |
 | --- | ---: | ---: | ---: | ---: |

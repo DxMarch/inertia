@@ -4,12 +4,34 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 from simulation.grand_prix.policy import Action, Observation
 
 from inertia.driver import Driver as BaselineDriver
+from inertia.perception.cv_planner import _centerline
 from inertia.perception.learned import Perception
 
 _WHEELBASE_M = 0.33
+_RECOVERY_START_M = 0.30
+_RECOVERY_FULL_M = 0.55
+_RECOVERY_LOOKAHEAD_M = 1.75
+_RECOVERY_SPEED_MPS = 5.5
+
+
+def _edge_recovery(frame: np.ndarray, steer: float, max_speed: float) -> tuple[float, float]:
+    distances, centers = _centerline(frame)
+    if len(distances) < 3 or abs(centers[0]) <= _RECOVERY_START_M:
+        return steer, max_speed
+
+    forward = min(_RECOVERY_LOOKAHEAD_M, distances[-1])
+    lateral = float(np.interp(forward, distances, centers))
+    correction = float(np.clip(math.atan(2 * _WHEELBASE_M * lateral / (forward**2 + lateral**2)), -0.4, 0.4))
+    if lateral * centers[0] <= 0 or (correction - steer) * lateral <= 0:
+        return steer, max_speed
+
+    blend = min(1.0, (abs(centers[0]) - _RECOVERY_START_M) / (_RECOVERY_FULL_M - _RECOVERY_START_M))
+    cap = (1 - blend) * max_speed + blend * _RECOVERY_SPEED_MPS
+    return (1 - blend) * steer + blend * correction, cap
 
 
 @dataclass(frozen=True)
@@ -46,7 +68,8 @@ class Driver(BaselineDriver):
         if math.isfinite(steer) and math.isfinite(curvature):
             steer = min(0.4, max(-0.4, steer))
             grip = observation.situation.grip_fraction if observation.situation is not None else 1.0
-            speed = self.params.target_speed(steer, curvature, grip, observation.speed_mps)
+            steer, recovery_cap = _edge_recovery(observation.frame, steer, self.params.max_speed_mps)
+            speed = min(recovery_cap, self.params.target_speed(steer, curvature, grip, observation.speed_mps))
         else:
             steer, curvature, grip, speed = 0.0, math.nan, 0.0, 0.0
         speed = self._adjust_speed(observation, steer, curvature, grip, speed)
