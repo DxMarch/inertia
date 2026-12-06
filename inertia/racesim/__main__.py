@@ -76,14 +76,6 @@ def main(argv: list[str] | None = None) -> int:
         track_limit_penalty_threshold=args.track_limit_penalty_threshold,
         track_limit_penalty_s=args.track_limit_penalty_s,
     )
-    writer = None
-    if args.video:
-        writer = cv2.VideoWriter(str(args.video), cv2.VideoWriter.fourcc(*"mp4v"), 20, (320, 240))
-
-    def record(tick, frame, observation, action) -> None:
-        if writer is not None:
-            writer.write(frame[:, :, ::-1])
-
     chase: GodotCamera | None = None
     chase_writer = None
     if args.chase_video:
@@ -93,6 +85,14 @@ def main(argv: list[str] | None = None) -> int:
         if not chase_writer.isOpened():
             chase.close()
             parser.error(f"cannot write {args.chase_video}")
+
+    writer = None
+    if args.video:
+        writer = cv2.VideoWriter(str(args.video), cv2.VideoWriter.fourcc(*"mp4v"), 20, (320, 240))
+
+    def record(tick, frame, observation, action) -> None:
+        if writer is not None:
+            writer.write(frame[:, :, ::-1])
 
     def film(tick, car, pose) -> None:
         if chase is not None and chase_writer is not None:
