@@ -42,9 +42,9 @@ cloudy sky. No buildings, grandstands or barrier walls are drawn.
 - `--renderer godot` renders with Godot 4 itself (`inertia/racesim/godot/`): the circuit is
   built from the public map and drawn by a render server over a local socket. Team liveries
   are drawn on procedural open-wheel cars, scaled to the race's 0.58 m × 0.31 m car footprint.
-  The red and teal liveries approximate the cars in the
-  [portal's Godot replay still](https://cognition-grand-prix.vercel.app/static/race-pack.jpg);
-  the other colours distinguish local teams. It needs a
+  The four GP1 replay liveries are deep teal/lime (01, car 20), red/white (02, car 33),
+  orange/copper (03, car 47) and blue/gold (04, car 19). Local grids cycle through these
+  liveries. This renderer needs a
   Godot 4 binary (`INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`; the organizers
   pin 4.6.3-stable) and runs on CPU
   through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
