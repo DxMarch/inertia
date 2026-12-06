@@ -13,8 +13,7 @@ How the official runner calls our driver. Source: the template's
 3. Before a race it may call `choose_starting_tyre(race_info) -> "soft" | "medium" | "hard"`.
 4. Every control tick it calls `drive(observation)`, which must return a
    `simulation.grand_prix.policy.Action`. A look-alike class is rejected, so
-   race-time code imports `Action` from `inertia.contract`, which uses the module the official
-   servers provide and falls back to our copy locally.
+   race-time code imports `Action` from `simulation`, which the official servers provide.
 
 ## Limits
 

@@ -8,10 +8,10 @@ Add new findings here, with how they were measured.
 | Camera | Where | Size | Look |
 | --- | --- | --- | --- |
 | Godot | Competition (portal, qualifying, race) and most of the dataset | 320×240 | Soft textures, thin white edge lines, no kerbs |
-| CPU renderer | Local solo laps (`inertia.racesim.base`) and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
+| CPU renderer | Local `gp-sim` laps and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
 
 - **Same geometry, different style.** Both cameras use a 100° horizontal field
-  of view, 0.20 m height and 8° downward pitch (`inertia/racesim/base/pov.py`,
+  of view, 0.20 m height and 8° downward pitch (`simulation/grand_prix/pov.py`,
   and `inertia/perception/cv_planner.py`). The horizon sits at 40–42% of the image
   height in both: rows 95–101 of 240 in Godot, row 51 of 120 locally.
 - **Model input is always 160×120.** 320×240 is exactly 2× 160×120, so we
@@ -61,7 +61,7 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
 
 ## Local laps
 
-Baseline `driver:Drive` (`cv_planner` steering), `uv run python -m inertia.racesim.base lap`, default seed:
+Baseline `driver:Drive` (`cv_planner` steering), `uv run gp-sim lap`, default seed:
 
 | Circuit | Length | Lap | Excursions |
 | --- | --- | --- | --- |

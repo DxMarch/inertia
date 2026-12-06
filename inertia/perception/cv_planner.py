@@ -7,8 +7,7 @@ import math
 from functools import lru_cache
 
 import numpy as np
-
-from inertia.contract import Action, Observation
+from simulation.grand_prix.policy import Action, Observation
 
 _DISTANCES = np.arange(1.0, 10.25, 0.25)
 _LATERAL = np.linspace(-7.0, 7.0, 561)

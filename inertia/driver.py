@@ -9,7 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from inertia.contract import Action, Observation
+from simulation.grand_prix.policy import Action, Observation
+
 from inertia.perception.cv_planner import Driver as Planner
 from inertia.strategy.tyre_strategy import choose_starting_tyre, recommend_pit_action
 

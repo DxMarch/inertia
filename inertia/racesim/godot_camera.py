@@ -23,34 +23,67 @@ from pathlib import Path
 import numpy as np
 
 from inertia.racesim.camera import CAR_LIVERIES, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
+from inertia.racesim.pit import lane_blend, pit_lane
 from inertia.racesim.track import RaceTrack
-from inertia.racesim.venue import RAMP_M, pit_lane
 
 PROJECT = Path(__file__).with_name("godot")
-GRASS = (51, 74, 37)
-TARMAC = (43, 44, 46)
-LINE = (236, 236, 234)
-LINE_WIDTH_M = 0.035
-SCENE_VERSION = 7  # bump when build_scene changes, to refresh cached scenes
+# Scene colours are as the camera shows them on sunlit flat ground (GP1 replay samples),
+# not albedos; `_albedo` inverts server.gd's lighting, measured by rendering flat grey scenes.
+GRASS = (75, 101, 63)
+TARMAC = (105, 90, 93)  # the dataset's mauve-grey road
+PIT_TARMAC = (108, 100, 124)  # the dataset's lilac pit lane
+LINE = (176, 155, 155)  # shows as the dataset's light edge band
+LINE_WIDTH_M = 0.047  # fitted to the band's width in the dataset's onboard frames
+# Noise textures server.gd multiplies into a surface: (metres per 256-texel tile, darkest shade,
+# value-noise frequency per texel). Gravel is ~2 cm stones; the road has the dataset's ~0.5 m blotches.
+GRAVEL_SPECKLE = (5.0, 0.6, 0.9)
+ROAD_MOTTLE = (12.0, 0.55, 0.12)
+SCENE_VERSION = 19  # bump when build_scene changes, to refresh cached scenes
+# The dataset's onboard frames show grass right past the edge band, without the map's kerbs and
+# run-off (see docs/IDEAS.md).
+KERBS_AND_RUNOFF = False
+# Fitted to the GP1 replay's 1280x720 chase cam on the Spielberg main straight: road-edge
+# vanishing point plus the car's rear-wheel width and wheel rows (docs/RACESIM.md).
+CHASE_HFOV_DEG = 97.0  # ~65 deg vertical at 16:9
+CHASE_HEIGHT_M = 0.32
+CHASE_PITCH_DEG = 13.0
+CHASE_BACK_M = 0.87  # behind the car's centre
+CHASE_FOLLOW = 0.15  # per-frame share of the heading change the camera catches up (it lags in corners)
 
 
 def find_godot() -> str:
-    for candidate in (os.environ.get("INERTIA_GODOT"), shutil.which("godot"), shutil.which("godot4")):
+    env = (os.environ.get("INERTIA_GODOT"), os.environ.get("GODOT_BIN"))  # GODOT_BIN: the private sim's name
+    for candidate in (*env, shutil.which("godot"), shutil.which("godot4")):
         if candidate:
             return candidate
     local = sorted(Path.home().glob("godot/Godot_v4*_linux.x86_64"))
     if local:
         return str(local[-1])
-    raise FileNotFoundError("Godot 4 not found: set INERTIA_GODOT or put `godot` on PATH")
+    raise FileNotFoundError("Godot 4 not found: set GODOT_BIN (or INERTIA_GODOT) or put `godot` on PATH")
+
+
+_ALBEDO_LEVELS = (0.0, 24.0, 48.0, 80.0, 120.0, 170.0, 230.0)
+_SHOWN_LEVELS = (13.0, 45.0, 71.0, 109.0, 161.0, 226.0, 255.0)
+
+
+def _albedo(shown: tuple[int, int, int]) -> tuple[int, int, int]:
+    r, g, b = (int(round(float(np.interp(v, _SHOWN_LEVELS, _ALBEDO_LEVELS)))) for v in shown)
+    return r, g, b
 
 
 class _Mesh:
-    def __init__(self, roughness: float = 0.9) -> None:
+    def __init__(self, roughness: float = 0.9, speckle: tuple[float, float, float] | None = None) -> None:
+        self.speckle = speckle
         self.vertices: list[float] = []
         self.colours: list[int] = []
         self.roughness = roughness
 
-    def quad(self, a, b, c, d, colour: tuple[int, int, int]) -> None:
+    def quad(self, a, b, c, d, shown: tuple[int, int, int]) -> None:
+        colour = _albedo(shown)
+        if self.speckle:  # brighten by the noise's mean shade to keep the colour on average
+            mean = (1 + self.speckle[1]) / 2
+            red, green, blue = (min(255, round(v / mean)) for v in colour)
+            colour = (red, green, blue)
         # Godot lights a face by its winding: wind every quad the same way, as seen from above.
         if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0:
             a, b, c, d = a, d, c, b
@@ -59,7 +92,12 @@ class _Mesh:
             self.colours.extend(colour)
 
     def as_json(self) -> dict:
-        return {"vertices": self.vertices, "colours": self.colours, "roughness": self.roughness}
+        return {
+            "vertices": self.vertices,
+            "colours": self.colours,
+            "roughness": self.roughness,
+            "speckle": list(self.speckle) if self.speckle else None,
+        }
 
 
 def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) -> list[dict]:
@@ -69,6 +107,8 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     stations = np.arange(0.0, g.length_m, step).tolist()
     segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1).tolist()
     surface = _Mesh()
+    gravel = _Mesh(speckle=GRAVEL_SPECKLE)
+    tarmac = _Mesh(speckle=ROAD_MOTTLE)
 
     def at(s: float, lateral: float, z: float = 0.0) -> tuple[float, float, float]:
         x, y, _ = g.point_at(s % g.length_m, lateral)
@@ -78,7 +118,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         s1 = s0 + step
         seg = segments[k]
         widths = g.width_at(s0)
-        surface.quad(
+        tarmac.quad(
             at(s0, -widths[0] + LINE_WIDTH_M),
             at(s1, -widths[0] + LINE_WIDTH_M),
             at(s1, widths[1] - LINE_WIDTH_M),
@@ -95,15 +135,24 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
                 LINE,
             )
             profile = runoff.profiles[runoff.edges[seg, side]]
-            for kind, band in profile.bands:
+            for kind, band in profile.bands if KERBS_AND_RUNOFF else ():
                 outer = inner + band
                 if kind in ("flat", "sawtooth"):
                     colour = KERB_RED if k % 2 == 0 else KERB_WHITE
                     lift = 0.006 if kind == "sawtooth" else 0.003
+                elif kind == "gravel":  # speckle comes from a noise texture in server.gd
+                    gravel.quad(
+                        at(s0, sign * inner),
+                        at(s1, sign * inner),
+                        at(s1, sign * outer),
+                        at(s0, sign * outer),
+                        SURFACE_COLOURS[kind],
+                    )
+                    inner = outer
+                    continue
                 else:
                     base = np.asarray(SURFACE_COLOURS.get(kind, GRASS), float)
-                    grain = 22 if kind == "gravel" else 4
-                    r, gr, b = (int(v) for v in np.clip(base + rng.normal(0, grain), 0, 255))
+                    r, gr, b = (int(v) for v in np.clip(base + rng.normal(0, 4), 0, 255))
                     colour = (r, gr, b)
                     lift = 0.0
                 surface.quad(
@@ -121,7 +170,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     for k in range(int(lane.length_m / step)):
         s0, s1 = lane.entry_s + k * step, lane.entry_s + (k + 1) * step
         progress = (k + 0.5) * step
-        blend = max(0.0, min(1.0, progress / RAMP_M, (lane.length_m - progress) / RAMP_M))
+        blend = lane_blend(lane, progress)
         road = float(g.width_at(s0 % g.length_m)[edge])
         outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
         surface.quad(
@@ -129,7 +178,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
             at(s1, lane_side * road, 0.008),
             at(s1, lane_side * outer, 0.008),
             at(s0, lane_side * outer, 0.008),
-            TARMAC,
+            PIT_TARMAC,
         )
         surface.quad(
             at(s0, lane_side * outer, 0.009),
@@ -149,27 +198,35 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         (cx - reach, cy + reach, -0.004),
         GRASS,
     )
-    hills = _Mesh(1.0)
-    radius = reach * 0.9
-    phases = rng.uniform(0, 2 * math.pi, 4)
-    n = 180
-    for i in range(n):
-        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
-        h0, h1 = (
-            6 + sum(amp * math.sin(f * a + p) for f, amp, p in zip((2, 5, 11, 3), (3, 2, 1, 1.5), phases, strict=True))
-            for a in (a0, a1)
-        )
-        p0, p1 = (
-            (cx + radius * math.cos(a0), cy + radius * math.sin(a0)),
-            (cx + radius * math.cos(a1), cy + radius * math.sin(a1)),
-        )
-        hills.quad((*p0, -0.01), (*p1, -0.01), (*p1, max(h1, 1.0)), (*p0, max(h0, 1.0)), (84, 112, 62))
-    return [ground.as_json(), surface.as_json(), hills.as_json()]
+    return [mesh.as_json() for mesh in (ground, tarmac, surface, gravel) if mesh.vertices]
+
+
+def camera_pose(
+    x: float,
+    y: float,
+    yaw: float,
+    view_yaw: float | None,
+    back: float,
+    height: float,
+    pitch_deg: float,
+    follow: float = 1.0,
+) -> tuple[float, float, float, float, float]:
+    """(x, y, z, yaw, pitch down) of a camera `back` metres behind the car whose heading closes
+    `follow` of the gap to the car's each frame (1 = rigid, starting from `view_yaw`)."""
+    view = yaw
+    if view_yaw is not None:
+        view = view_yaw + follow * math.remainder(yaw - view_yaw, 2 * math.pi)
+    return x - back * math.cos(view), y - back * math.sin(view), height, view, pitch_deg
 
 
 @dataclass
 class GodotCamera:
-    """Same interface as `RaceCamera.render`: pose in, (height, width, 3) uint8 RGB frame out."""
+    """Same interface as `RaceCamera.render`: pose in, (height, width, 3) uint8 RGB frame out.
+
+    The defaults are the onboard camera the policy sees (the template's 100 deg / 0.20 m / 8 deg).
+    `GodotCamera.chase` is the broadcast chase cam: `cam_back` metres behind the car, which is drawn
+    in `ego_colour`.
+    """
 
     track: RaceTrack
     width: int = 320
@@ -179,6 +236,10 @@ class GodotCamera:
     pitch_deg: float = 8.0
     seed: int = 0
     port: int = 0
+    cam_back: float = 0.0
+    follow: float = 1.0
+    ego_colour: tuple[int, int, int] | None = None
+    _view_yaw: float | None = field(default=None, init=False, repr=False)
     _process: subprocess.Popen | None = field(default=None, init=False, repr=False)
     _sock: socket.socket | None = field(default=None, init=False, repr=False)
 
@@ -207,7 +268,7 @@ class GodotCamera:
             )
             scene = (
                 cache
-                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.cam_height}.json"
+                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.hfov_deg}.json"
             )
             scene.write_text(json.dumps(payload))
         port = self.port or _free_port()
@@ -237,10 +298,27 @@ class GodotCamera:
                 time.sleep(0.2)
         self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
+    @classmethod
+    def chase(cls, track: RaceTrack, ego_colour: tuple[int, int, int], **kwargs) -> GodotCamera:
+        rig = dict(
+            width=640,
+            height=360,
+            hfov_deg=CHASE_HFOV_DEG,
+            cam_height=CHASE_HEIGHT_M,
+            pitch_deg=CHASE_PITCH_DEG,
+            cam_back=CHASE_BACK_M,
+            follow=CHASE_FOLLOW,
+        )
+        return cls(track, ego_colour=ego_colour, **{**rig, **kwargs})
+
     def render(self, x: float, y: float, yaw: float, cars: list[CarPose] | tuple[CarPose, ...] = ()) -> np.ndarray:
         assert self._sock is not None
+        if self.ego_colour is not None:
+            cars = [CarPose(x, y, yaw, self.ego_colour), *cars]
+        cam = camera_pose(x, y, yaw, self._view_yaw, self.cam_back, self.cam_height, self.pitch_deg, self.follow)
+        self._view_yaw = cam[3]
         request = {
-            "cam": [x, y, yaw],
+            "cam": list(cam),
             "cars": [[c.x, c.y, c.yaw, *c.colour, *CAR_LIVERIES.get(c.colour, c.colour)] for c in cars],
         }
         self._sock.sendall((json.dumps(request) + "\n").encode())

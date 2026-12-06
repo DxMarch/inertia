@@ -16,7 +16,7 @@ from pathlib import Path
 
 import cv2
 
-from inertia.racesim.base.circuits import EVENT_TRACKS, track_name
+from inertia.racesim.circuits import circuit_name, circuit_names
 from inertia.racesim.expert import DIFFICULTIES
 from inertia.racesim.policies import load_policy
 from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
@@ -24,7 +24,7 @@ from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--track", required=True, type=str.title, choices=EVENT_TRACKS)
+    parser.add_argument("--track", required=True, type=circuit_name, choices=circuit_names())
     parser.add_argument("--policy", type=Path, default=Path("."), help="policy source directory")
     parser.add_argument("--entry-point", default="driver:Drive")
     parser.add_argument("--weights-dir", type=Path)
@@ -35,13 +35,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--qualifying-deadline-ms", type=float, default=QUALIFYING_DEADLINE_MS, help="0 = off")
     parser.add_argument("--difficulty", choices=list(DIFFICULTIES), default="medium", help="scripted bots' skill")
     parser.add_argument("--pit-window", type=int, nargs=2, default=None, help="first and last lap (default 2..laps-1)")
-    parser.add_argument("--wear-scale", type=float, default=None, help="tyre wear multiplier (default 10 / laps)")
+    parser.add_argument("--wear-scale", type=float, default=1.0, help="tyre wear multiplier (1 = the server's rate)")
     parser.add_argument("--deadline-ms", type=float, default=0.0, help="retire on the first slower action (0 = off)")
-    parser.add_argument("--max-strikes", type=int, default=5, help="strikes before a black flag")
+    parser.add_argument("--max-strikes", type=int, default=5, help="the strike that disqualifies (black flag)")
     parser.add_argument(
         "--track-limit-penalty-threshold", type=int, default=3, help="breaches before a penalty (0 = off)"
     )
     parser.add_argument("--track-limit-penalty-s", type=float, default=5.0, help="time penalty added to classification")
+    parser.add_argument("--contact-penalty-s", type=float, default=5.0, help="time penalty per car contact")
     parser.add_argument("--keep-retired", action="store_true", help="retired cars stay on track as obstacles")
     parser.add_argument("--opponent-policy", type=Path, help="race copies of this driver instead of scripted cars")
     parser.add_argument("--opponent-entry-point", default="driver:Drive")
@@ -71,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
 
     default_window = (max(1, min(2, args.laps - 1)), max(1, args.laps - 1))
     config = RaceConfig(
-        track=track_name(args.track),
+        track=args.track,
         laps=args.laps,
         opponents=args.opponents,
         grid_slot=args.grid_slot,
@@ -81,9 +82,10 @@ def main(argv: list[str] | None = None) -> int:
         deadline_ms=args.deadline_ms,
         max_strikes=args.max_strikes,
         keep_retired=args.keep_retired,
+        contact_penalty_s=args.contact_penalty_s,
         random_look=not args.fixed_look,
         renderer=args.renderer,
-        wear_scale=args.wear_scale if args.wear_scale is not None else 10.0 / args.laps,
+        wear_scale=args.wear_scale,
         opponent_noise=not args.no_opponent_noise,
         qualifying_laps=args.qualifying_laps,
         qualifying_deadline_ms=args.qualifying_deadline_ms,

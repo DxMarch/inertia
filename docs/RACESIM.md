@@ -20,56 +20,77 @@ track-limit strikes, action latency and missed deadlines) and exits zero only wh
 finishes and served a valid pit stop. Code: `inertia/racesim/` (development only, like
 `inertia/training/`; race-time code must never import it).
 
-Driving is exactly that of `inertia/racesim/base/`, our copy of the organizers' public practice simulator ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim) at `e91c1b4`):
+Driving is exactly that of the organizers' public practice simulator, imported from its package ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim) at `e91c1b4`):
 the same F1TENTH single-track model, RK4 at 0.01 s, 20 Hz control, 8 m/s cap, run-off
 surfaces and track-limit test. Everything below is added on top.
 
-| | Solo lap (`inertia.racesim.base lap`) | `inertia.racesim` |
+## Circuits
+
+`--track` takes the organizers' four bundled circuits plus any added under
+`inertia/racesim/data/circuits/`. That folder holds the other 21 circuits of the
+[TUM racetrack database](https://github.com/TUMFTM/racetrack-database/tree/e59595d1f3573b30d1ded6a08984935b957688e0)
+(LGPL-3.0, see `LGPL-3.0.txt` there): Austin, BrandsHatch, Budapest, Catalunya, Hockenheim, IMS,
+Melbourne, MexicoCity, Montreal, Monza, MoscowRaceway, Norisring, Nuerburgring, Oschersleben,
+Sakhir, SaoPaulo, Sepang, Shanghai, Sochi, Suzuka and YasMarina. List them with
+`uv run python -m inertia.racesim.circuits list`; `--track` is case-insensitive. Add one from a TUM-format survey
+(`x_m,y_m,w_tr_right_m,w_tr_left_m` at real scale, e.g. from the
+[TUM racetrack database](https://github.com/TUMFTM/racetrack-database)):
+
+```sh
+uv run python -m inertia.racesim.circuits add path/to/Monza.csv
+```
+
+It scales the survey like the organizers' own map build (positions × 0.08, widths × 0.155) and
+writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, armco) to edit.
+
+| | Solo lap (`gp-sim lap`) | `inertia.racesim` |
 | --- | --- | --- |
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
-| Cars | Ours only | Ours plus noisy scripted cars or copies of any driver, drawn in the camera |
-| Radar | All slots invalid | 4 nearest cars, with the fields in [DRIVER.md](DRIVER.md) |
+| Cars | Ours only | Ours only (radar slots invalid, position 1) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
-| Sporting rules | Track limits per lap | Solo qualifying grid, track-limit time penalty and GP1 black flag |
-| Racing effects | None | Slipstream, dirty air, contact damage, retired cars left on track (`--keep-retired`) |
+| Sporting rules | Track limits per lap | Qualifying laps, track-limit time penalty and GP1 black flag |
+| Damage | None | Wall hits add damage, which costs grip |
 | Latency | None | p50, p99, max, steps over 25 ms (target) and over 50 ms (race limit) |
 
 ## Camera
 
-Matched to the server's 3D Godot scene (GP1 replay and portal screenshots), road and kerbs
-only: dark uniform tarmac, white edge lines, red and white kerbs, speckled gravel, concrete
-and asphalt run-off from the map's runoff profiles, the pit lane, green grass, hills and a
-cloudy sky. No buildings, grandstands or barrier walls are drawn.
+The Godot onboard view matches the dataset's onboard frames: mottled mauve-grey road, a thin
+light edge band (about 4.7 cm, about (182, 161, 160) on screen), grass right behind it, a lilac pit lane and a
+plain blue sky. The map's kerbs and run-off are not drawn (`KERBS_AND_RUNOFF`; see
+docs/IDEAS.md). No buildings, grandstands or barrier walls are drawn.
 
 - `--renderer godot` renders with Godot 4 itself (`inertia/racesim/godot/`): the circuit is
   built from the public map and drawn by a render server over a local socket. Team liveries
-  are drawn on procedural open-wheel cars, scaled to the race's 0.58 m × 0.31 m car footprint.
+  are drawn on procedural open-wheel cars (for chase views of our car), scaled to the race's 0.58 m × 0.31 m car footprint.
   The four GP1 replay liveries are deep teal/lime (01, car 20), red/white (02, car 33),
-  orange/copper (03, car 47) and blue/gold (04, car 19). Local grids cycle through these
-  liveries. This renderer needs a
-  Godot 4 binary (`INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`; the organizers
+  orange/copper (03, car 47) and blue/gold (04, car 19). This renderer needs a
+  Godot 4 binary (`GODOT_BIN` as the private simulator reads it, `INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`; the organizers
   pin 4.6.3-stable) and runs on CPU
   through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
   starts under `xvfb-run`.
+- Cameras: the onboard camera the policy sees keeps the template's 100° horizontal FOV, 0.20 m
+  height and 8° downward pitch (320×240). `--chase-video` films our car with the replay's
+  broadcast chase cam, fitted to the GP1 replay on the Spielberg main straight from the road
+  edges' vanishing point and the car's wheel rows and width: about 97° horizontal FOV at
+  16:9, 0.32 m up, 13° down and 0.87 m behind the car. Its heading lags the car's through
+  corners. In the replay it also closes to about 0.7 m when the car brakes, which isn't
+  modelled.
 - The default NumPy renderer approximates the same look in about 25 ms. `Look.dataset()`
   keeps the flatter look of the garage dataset's Godot frames.
 
 ## Qualifying
 
-Set `--qualifying-laps N` to send each entrant out alone for N timed laps, starting
-on the centreline at the timing line. By default qualifying is off and `--grid-slot`
-sets our start position, as before. Each driver sees the qualifying phase, no
-opponents and no open pit window. The same track-limit test as in the race applies:
-a lap with any breach is invalid, including when an excursion carries across the
-line onto the next lap. An invalid lap does not prevent later valid laps.
+Set `--qualifying-laps N` to run N solo timed laps before the race, starting on the
+centreline at the timing line, with a fresh instance of the driver. The driver sees the
+qualifying phase and no open pit window. The race's track-limit test applies: a lap with any
+breach is invalid, including when an excursion carries across the line onto the next lap. An
+invalid lap does not prevent later valid laps.
 
-Qualifying checks a **100 ms** wall-clock deadline for each in-process driver call,
-following the qualifying budget in [DRIVER.md](DRIVER.md); a late reply ends that
-car's session locally. `--qualifying-deadline-ms 0` disables the local check.
-Entrants grid fastest best valid lap first, then cars with no valid time, using
-manual grid order to break ties. The JSON `qualifying` array shows each entrant's
-laps, validity, best time and grid position. This is a single qualifying session,
-not the portal's full Q1/Q2/Q3 elimination format.
+Qualifying checks a **100 ms** wall-clock deadline for each driver call, following the
+qualifying budget in [DRIVER.md](DRIVER.md); a late reply ends the session locally.
+`--qualifying-deadline-ms 0` disables the check. The JSON `qualifying` object shows the laps,
+their validity and the best valid time. With one car there is no grid to set, and this is a
+single session, not the portal's Q1/Q2/Q3 format.
 
 ## Standing start
 
@@ -102,9 +123,13 @@ treats these as distinct sanctions:
   `--track-limit-penalty-threshold` (0 disables it). Results give both raw
   `race_time_s` and `adjusted_race_time_s`, plus `penalty_s`.
 - **Black flag:** every track-limit excursion (all four wheels past the white
-  line), every new car contact and every wall hit is a strike. Touching the same
-  car again within 1 s is the same incident. `--max-strikes` (default 5)
-  black-flags the car, regardless of any time penalty.
+  line) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the
+  car, regardless of any time penalty. Car contacts are strikes too: the fifth strike of any
+  kind disqualifies the car, as in the GP1 judged report (2 contacts and 3 track-limit breaches
+  were a DSQ).
+- **Contact penalty:** each new car contact adds 5 s (`--contact-penalty-s`), as in the GP1
+  judged report (`contact_penalty_s=10.0` for 2 contacts). Touching the same car again within
+  1 s is the same incident.
 - **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
   Local timing isn't the race's hardware, so it is off by default; the summary always counts
   steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
@@ -121,28 +146,41 @@ them imperfect: steering jitter, a slowly wandering line, ±3% pace from lap to 
 one mistake every three laps (a lock-up or running wide); `--no-opponent-noise` turns it off.
 They brake to keep 0.35 s (plus 0.25 m) behind a car directly ahead, and never pass.
 With `--opponent-policy` every opponent is a separate instance of that driver, with its own
-camera and observations. Smarter bots (difficulty levels, racing lines, passing) are parked on
-the `devin/1796536992-race-bots` branch.
+camera and observations. `--difficulty` sets the bots' skill (docs/RACE_BOTS.md).
 
 ## Approximations
 
 The organizers' race simulator is private, so these are our guesses, to be checked
 against practice telemetry:
 
-- Tyre wear and grip use the compound specs and wear rate from
-  `inertia/strategy/tyre_strategy.py`. `--wear-scale` (default 10 ÷ laps) makes a short
-  race wear tyres as much as a 10-lap one.
-- Inside the pit window, a pending request takes the car into the pit lane at its entry
-  (one or two stops). The lane runs along the pit building from the portal's venue data
-  (`inertia/racesim/data/venues.json`, from the portal's circuit sources) with 6 m entry and
-  exit ramps, on the building's side of the start straight. The car drives it at 2 m/s,
-  stops 2.5 s in the box halfway along, and rejoins on the requested compound: about 15 s
-  lost at Spielberg. The real pit-lane speed, dwell and geometry are unknown.
-  `pit_status` is `none`, `requested` or `in_pit`; the real values are unknown.
-- Opponents follow an offset centreline with a grip-limited speed profile (4.6–5.0 m/s).
+- Tyre grip uses the compound specs from `inertia/strategy/tyre_strategy.py` (unverified).
+  Wear per metre is the template's base rate (0.0005 under 8 laps, else 0.00022) × the
+  compound's wear rate × track degradation × a lateral-load factor of 1.337 + 0.238·min(1, κv²/4).
+  The factor and the short-race rate are fitted to the dataset's `race_traffic_tyrewear`
+  shards (R² 0.85, compound ratio soft/medium 1.55); the long-race rate is not checked.
+  `--wear-scale` (default 1) multiplies it.
+- Pit stops copy a real stop in the server's GP1 practice telemetry at Silverstone
+  (`inertia/racesim/pit.py`). A request stays pending, with `pit_status` still `not_required`,
+  until the car passes the approach station inside the pit window (Silverstone 84 m, measured;
+  Spielberg 120 m, Spa 134 m and Zandvoort 82 m, where the dataset's limiter starts; else 30% of
+  the lap). Then:
+
+  | `pit_status` | Who drives | Distance | Time |
+  |---|---|---|---|
+  | `approach` | Driver steers, speed capped at 2.17 m/s | 28 m | about 13 s |
+  | `entering` | Server, into the lane 2.77 m off the centreline | 15.9 m | 4.4 s |
+  | `serving` | Stopped; fresh tyres at the end | – | 2.0 s |
+  | `exiting` | Server, along the lane | 8.8 m | 2.65 s |
+  | `merging` | Server, back to the centreline | 11.2 m | 2.8 s |
+  | `complete` | Driver again, leaving at 4.5 m/s | | |
+
+  The policy keeps getting observations throughout, and from `entering` to `merging` its
+  actions are ignored. The lane is on the right, as at Silverstone, and is drawn in lilac.
 - Contact between cars is an impact between equal-mass bodies: overlapping cars are pushed
   apart, the closing speed is exchanged with a restitution of 0.2 (sideways motion is
   scrubbed), and each impact faster than 0.5 m/s (not a car leaning on another) adds 4% damage
   per m/s of closing speed to both cars, so a 5 m/s hit matches a wall hit's 20%. A retired car
   left on track is a static obstacle: it never moves, and the car hitting it takes the whole
   impact. The organizers' damage model is unknown.
+- A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
+  model is unknown.

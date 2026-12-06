@@ -1,10 +1,13 @@
 # Render server for inertia.racesim: builds the circuit from a scene JSON written by
-# inertia/racesim/godot_camera.py, then renders one onboard frame per request over TCP.
-# Request: one JSON line {"cam": [x, y, yaw], "cars": [[x, y, yaw, paint_r, paint_g, paint_b, trim_r, trim_g, trim_b], ...]}.
+# inertia/racesim/godot_camera.py, then renders one frame per request over TCP.
+# Request: one JSON line {"cam": [x, y, z, yaw, pitch_down_deg], "cars": [[x, y, yaw, paint_r, paint_g, paint_b, trim_r, trim_g, trim_b], ...]}.
 # Reply: width*height*3 bytes of RGB. Sim coordinates (x, y, z up) map to Godot (x, z, -y).
 extends SceneTree
 
 const OpenWheelCar = preload("res://open_wheel_car.gd")
+# The GP1 replay's car looks ~15% bigger than the 0.58 x 0.31 m physics footprint at the
+# replay-fitted chase rig, so only the drawn model is scaled; collisions keep the footprint.
+const CAR_VISUAL_SCALE := 1.15
 
 var viewport: SubViewport
 var camera: Camera3D
@@ -25,7 +28,7 @@ func _init():
 	viewport.add_child(world)
 	_environment(scene)
 	for part in scene["meshes"]:
-		_mesh(part)
+		await _mesh(part)
 	camera = Camera3D.new()
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
 	camera.fov = float(scene["hfov_deg"])
@@ -54,7 +57,7 @@ func _init():
 			if request == null or request.has("quit"):
 				quit()
 				return
-			_pose(request, float(scene["cam_height"]), float(scene["pitch_deg"]))
+			_pose(request)
 			await RenderingServer.frame_post_draw
 			var image := viewport.get_texture().get_image()
 			image.convert(Image.FORMAT_RGB8)
@@ -99,24 +102,55 @@ func _mesh(part):
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_COLOR] = colours
+	var speckle = part.get("speckle")
+	if speckle != null:
+		# ground-plane UVs, one 256-texel noise tile per speckle[0] metres
+		var uvs := PackedVector2Array()
+		for v in vertices:
+			uvs.append(Vector2(v.x, v.z) / float(speckle[0]))
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.roughness = float(part.get("roughness", 0.9))
+	# no sun glints: the dataset's ground keeps one shade whichever way the car faces
+	material.metallic_specular = 0.0
+	if speckle != null:
+		# value noise shading the vertex colour from speckle[1] up to 1.0
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_VALUE
+		noise.frequency = float(speckle[2])
+		var low := float(speckle[1])
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(low, low, low))
+		ramp.set_color(1, Color(1.0, 1.0, 1.0))
+		var texture := NoiseTexture2D.new()
+		texture.noise = noise
+		texture.color_ramp = ramp
+		texture.seamless = true
+		texture.generate_mipmaps = true
+		texture.width = 256
+		texture.height = 256
+		await texture.changed
+		material.albedo_texture = texture
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = material
+	# flat ground casting onto itself gives shadow-acne stripes; only cars cast shadows
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(node)
 
-func _pose(request, cam_height: float, pitch_deg: float):
+func _pose(request):
 	var cam: Array = request["cam"]
-	camera.position = _to_godot(cam[0], cam[1], cam_height)
-	camera.rotation = Vector3(deg_to_rad(-pitch_deg), cam[2] - PI / 2, 0)
+	camera.position = _to_godot(cam[0], cam[1], cam[2])
+	camera.rotation = Vector3(deg_to_rad(-cam[4]), cam[3] - PI / 2, 0)
 	var wanted: Array = request["cars"]
 	while cars.size() < wanted.size():
 		var car := OpenWheelCar.new()
+		car.scale = Vector3.ONE * CAR_VISUAL_SCALE
 		world.add_child(car)
 		cars.append(car)
 	for i in range(cars.size()):

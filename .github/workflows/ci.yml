@@ -36,6 +36,6 @@ jobs:
       - name: Unit tests
         run: uv run python -m unittest
 
-      # A full solo lap of our driver:Drive in our copy of the organizers' practice simulator.
+      # A full solo lap of our driver:Drive in the organizers' public simulator.
       - name: Local lap (Spielberg)
-        run: uv run python -m inertia.racesim.base lap --track spielberg --policy .
+        run: uv run gp-sim lap --track spielberg --policy .
