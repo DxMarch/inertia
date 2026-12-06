@@ -5,6 +5,9 @@
 extends SceneTree
 
 const OpenWheelCar = preload("res://open_wheel_car.gd")
+# The GP1 replay's car looks ~15% bigger than the 0.58 x 0.31 m physics footprint at the
+# replay-fitted chase rig, so only the drawn model is scaled; collisions keep the footprint.
+const CAR_VISUAL_SCALE := 1.15
 
 var viewport: SubViewport
 var camera: Camera3D
@@ -143,6 +146,7 @@ func _pose(request):
 	var wanted: Array = request["cars"]
 	while cars.size() < wanted.size():
 		var car := OpenWheelCar.new()
+		car.scale = Vector3.ONE * CAR_VISUAL_SCALE
 		world.add_child(car)
 		cars.append(car)
 	for i in range(cars.size()):
