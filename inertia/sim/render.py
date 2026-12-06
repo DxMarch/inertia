@@ -10,6 +10,7 @@ local camera can approximate the competition's Godot look or be randomised for
 training. `PovCamera` from the public simulator does the per-frame rendering.
 """
 
+import colorsys
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
@@ -54,6 +55,8 @@ class Palette:
     barrier: RGB = (200, 200, 205)
     line_width_m: float = 0.06
     blur_px: float = 0.0  # Gaussian blur of the texture, in texels; softens edges like Godot's filtering
+    mottle: float = 0.0  # std of low-frequency brightness blotches on tarmac and ground, like Godot's texture
+    mottle_m: float = 0.5  # blotch size, metres
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -73,15 +76,50 @@ LOCAL = Palette(
     sky_horizon=(190, 210, 230),
 )
 
-# Estimates from docs/DATA.md ("soft textures, thin white edge lines, no kerbs";
-# ground green, olive or orange-brown by circuit). Fit them to dataset frames with
-# `measure` before relying on them.
-_GODOT = replace(LOCAL, name="godot", kerb_a=None, ground_noise=5, tarmac_noise=3, line_width_m=0.04, blur_px=1.5)
+# Fitted to the Godot dataset frames (docs/DATA.md#godot-palettes). Godot draws a
+# random look per episode, not per circuit: these are the medians of the 68 distinct
+# looks grouped by ground hue (ochre < 45° ≤ olive < 80° ≤ green). Texture: soft
+# 0.09 m blotches (`mottle`) and little fine noise, no kerbs, a thin tinted edge line.
+_GODOT = replace(
+    LOCAL,
+    name="godot",
+    kerb_a=None,
+    ground_noise=3,
+    tarmac_noise=1,
+    line_width_m=0.04,
+    blur_px=0.75,
+    mottle=5.5,
+    mottle_m=0.09,
+)
 PALETTES = {
     "local": LOCAL,
-    "godot-green": replace(_GODOT, name="godot-green", ground=(70, 120, 60), tarmac=(85, 85, 90)),
-    "godot-olive": replace(_GODOT, name="godot-olive", ground=(110, 115, 65), tarmac=(85, 85, 90)),
-    "godot-ochre": replace(_GODOT, name="godot-ochre", ground=(160, 110, 70), tarmac=(80, 80, 85)),
+    "godot-green": replace(
+        _GODOT,
+        name="godot-green",
+        ground=(103, 126, 81),
+        tarmac=(91, 86, 91),
+        line=(200, 184, 172),
+        sky_top=(74, 116, 178),
+        sky_horizon=(154, 176, 206),
+    ),
+    "godot-olive": replace(
+        _GODOT,
+        name="godot-olive",
+        ground=(126, 122, 82),
+        tarmac=(99, 92, 92),
+        line=(214, 188, 180),
+        sky_top=(84, 121, 173),
+        sky_horizon=(157, 177, 205),
+    ),
+    "godot-ochre": replace(
+        _GODOT,
+        name="godot-ochre",
+        ground=(158, 120, 79),
+        tarmac=(110, 96, 93),
+        line=(224, 197, 178),
+        sky_top=(82, 120, 172),
+        sky_horizon=(154, 173, 204),
+    ),
 }
 
 
@@ -96,37 +134,39 @@ def palette(name: str, seed: int = 0) -> Palette:
 
 
 def random_palette(rng: np.random.Generator) -> Palette:
-    """Domain randomisation: plausible ground, tarmac and sky colours, kerbs on or off."""
+    """Domain randomisation around the measured Godot looks, plus kerbs and runoff.
+
+    Ranges cover the Godot dataset's looks with some margin (docs/DATA.md#godot-palettes):
+    tinted tarmac, ground hue from terracotta to green, tinted edge lines.
+    """
 
     def colour(low: RGB, high: RGB) -> RGB:
         r, g, b = (int(rng.integers(lo, hi + 1)) for lo, hi in zip(low, high, strict=True))
         return (r, g, b)
 
-    grey = int(rng.integers(55, 115))
-    tint = rng.integers(-6, 7, 3)
-    tarmac = (grey + int(tint[0]), grey + int(tint[1]), grey + int(tint[2]))
-    hue = rng.choice(["green", "olive", "ochre", "dry"])
-    ground = {
-        "green": colour((30, 90, 30), (90, 150, 80)),
-        "olive": colour((90, 100, 50), (130, 135, 80)),
-        "ochre": colour((130, 90, 50), (190, 130, 90)),
-        "dry": colour((140, 130, 90), (190, 175, 130)),
-    }[str(hue)]
-    kerbs = rng.random() < 0.5
+    green = int(rng.integers(60, 121))
+    tarmac = (green + int(rng.integers(-5, 23)), green, green + int(rng.integers(-25, 26)))
+    hue = float(rng.uniform(15, 125))
+    red, green_, blue = colorsys.hsv_to_rgb(hue / 360, rng.uniform(0.15, 0.6), rng.uniform(100, 185) / 255)
+    ground = (int(red * 255), int(green_ * 255), int(blue * 255))
+    family = "ochre" if hue < 45 else "olive" if hue < 80 else "green"
+    kerbs = rng.random() < 0.3
     return Palette(
-        f"random-{hue}",
+        f"random-{family}",
         ground=ground,
-        ground_noise=float(rng.uniform(2, 16)),
+        ground_noise=float(rng.uniform(1, 12)),
         tarmac=tarmac,
-        tarmac_noise=float(rng.uniform(2, 12)),
-        line=colour((200, 200, 200), (250, 250, 250)),
+        tarmac_noise=float(rng.uniform(0, 8)),
+        line=colour((170, 160, 150), (250, 240, 225)),
         kerb_a=colour((170, 10, 10), (230, 60, 60)) if kerbs else None,
         kerb_b=colour((215, 215, 215), (245, 245, 245)),
-        sky_top=colour((60, 110, 180), (140, 180, 235)),
-        sky_horizon=colour((160, 185, 205), (225, 230, 240)),
+        sky_top=colour((45, 100, 150), (120, 140, 195)),
+        sky_horizon=colour((140, 160, 195), (175, 190, 215)),
         runoff=bool(rng.random() < 0.5),
         line_width_m=float(rng.uniform(0.03, 0.08)),
-        blur_px=float(rng.uniform(0, 2.5)),
+        blur_px=float(rng.uniform(0, 2.0)),
+        mottle=float(rng.uniform(0, 8)),
+        mottle_m=float(rng.uniform(0.05, 0.2)),
     )
 
 
@@ -229,6 +269,9 @@ class TextureBuilder:
         scale[[ROAD, RUNOFF_TARMAC]] = palette.tarmac_noise
         # One noise field for all channels keeps the noise grey, as in `pov.build_texture`.
         noise = rng.standard_normal(classes.shape, dtype=np.float32) * scale[classes]
+        if palette.mottle > 0:
+            mottled = np.isin(classes, (GROUND, GRAVEL, ROAD, RUNOFF_TARMAC))
+            noise += (self._mottle(palette, rng) * mottled).astype(np.float32)
         stripes = None
         if palette.kerb_a is not None:
             rows, cols = np.nonzero(classes == KERB)
@@ -243,6 +286,15 @@ class TextureBuilder:
                 plane = cv2.GaussianBlur(plane, (0, 0), palette.blur_px)
             texture[..., channel] = np.clip(plane, 0, 255)
         return texture, (self.x0, self.y0, self.res)
+
+    def _mottle(self, palette: Palette, rng: np.random.Generator) -> np.ndarray:
+        """Smooth noise with blotches about `mottle_m` across and std `mottle`, at texture size."""
+        height, width = self.classes.shape
+        cell = max(palette.mottle_m / self.res, 1.0)
+        coarse = rng.standard_normal((int(height / cell) + 2, int(width / cell) + 2)).astype(np.float32)
+        smooth = cv2.GaussianBlur(coarse, (0, 0), 0.7)
+        field: np.ndarray = cv2.resize(smooth, (width, height), interpolation=cv2.INTER_CUBIC)
+        return field * (palette.mottle / max(float(field.std()), 1e-6))
 
     def _start_line(self, classes: np.ndarray) -> None:
         x0, y0 = self.points[0]
@@ -284,25 +336,62 @@ def camera(
     )
 
 
-def measure(frames: np.ndarray, horizon: float = 0.42) -> dict[str, RGB]:
-    """Median sky, road and ground colours of camera frames (N×H×W×3 uint8).
+LOOK_KEYS = ("sky_top", "sky_horizon", "road", "ground", "line")
 
-    Road is the grey pixels below the horizon (R ≈ G ≈ B, as `cv_planner` finds it),
-    ground the rest below the horizon. Use it on Godot dataset frames to fit a palette.
+
+def frame_looks(frames: np.ndarray, horizon: float = 0.42, step: int = 2) -> np.ndarray:
+    """Per-frame colours (N×5×3 float, NaN where absent) in `LOOK_KEYS` order.
+
+    Godot tints the tarmac (mauve, violet, brown, green-grey), so road isn't found
+    by an R ≈ G ≈ B test. Below the horizon we split mid-brightness pixels into two
+    colour clusters and call the one with less chroma (max − min channel) road,
+    the other ground. Bright pixels well above the road's brightness are edge line.
+    Frames whose two clusters are within 20 RGB units show only one surface; both
+    road and ground are NaN for them. `step` subsamples pixels for speed.
     """
     frames = np.asarray(frames)
     if frames.ndim == 3:
         frames = frames[None]
-    split = int(frames.shape[1] * horizon)
-    sky = frames[:, : max(1, split - 4)].reshape(-1, 3)
-    below = frames[:, split + 4 :].reshape(-1, 3).astype(np.int16)
-    r, g, b = below.T
-    grey = (np.abs(r - g) <= 12) & (np.abs(b - g) <= 14) & (g < 200)
+    height = frames.shape[1]
+    split = int(height * horizon)
+    out = np.full((len(frames), len(LOOK_KEYS), 3), np.nan)
+    for index, frame in enumerate(frames):
+        out[index, 0] = np.median(frame[: max(1, height // 12), ::step].reshape(-1, 3), axis=0)
+        out[index, 1] = np.median(frame[max(0, split - 8) : max(1, split - 3), ::step].reshape(-1, 3), axis=0)
+        below = frame[split + 4 :: step, ::step].reshape(-1, 3).astype(np.float32)
+        top, bottom = below.max(axis=1), below.min(axis=1)
+        chroma = top - bottom
+        body = below[(top > 30) & (bottom < 200)]
+        body_chroma = chroma[(top > 30) & (bottom < 200)]
+        if len(body) < 50:
+            continue
+        low, high = np.quantile(body_chroma, [0.25, 0.75])
+        centres = np.stack([body[body_chroma <= low].mean(axis=0), body[body_chroma >= high].mean(axis=0)])
+        for _ in range(6):
+            nearest = np.argmin(((body[:, None, :] - centres[None]) ** 2).sum(axis=2), axis=1)
+            for cluster in (0, 1):
+                if np.any(nearest == cluster):
+                    centres[cluster] = np.median(body[nearest == cluster], axis=0)
+        if np.linalg.norm(centres[0] - centres[1]) < 20:
+            continue
+        road, ground = sorted(centres, key=lambda c: float(c.max() - c.min()))
+        out[index, 2], out[index, 3] = road, ground
+        line = below[bottom > max(float(road.max()) + 50, float(ground.min()) + 30)]
+        if len(line) >= 10:
+            out[index, 4] = np.median(line, axis=0)
+    return out
 
-    def median(pixels: np.ndarray) -> RGB:
-        if not len(pixels):
-            return (0, 0, 0)
-        m = np.median(pixels, axis=0)
-        return (int(m[0]), int(m[1]), int(m[2]))
 
-    return {"sky": median(sky), "road": median(below[grey]), "ground": median(below[~grey])}
+def measure(frames: np.ndarray, horizon: float = 0.42) -> dict[str, RGB]:
+    """Median sky, road, ground and edge-line colours over camera frames (N×H×W×3 uint8).
+
+    See `frame_looks` for how each frame is split. Use it on Godot dataset frames
+    to fit a palette; a key is (0, 0, 0) if no frame shows that surface.
+    """
+    looks = frame_looks(frames, horizon)
+    result: dict[str, RGB] = {}
+    for key, values in zip(LOOK_KEYS, looks.transpose(1, 0, 2), strict=True):
+        values = values[~np.isnan(values).any(axis=1)]
+        m = np.median(values, axis=0) if len(values) else np.zeros(3)
+        result[key] = (int(round(m[0])), int(round(m[1])), int(round(m[2])))
+    return result

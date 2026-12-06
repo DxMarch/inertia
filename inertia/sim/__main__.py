@@ -66,6 +66,8 @@ def _config(options: argparse.Namespace, track: str) -> LapConfig:
     return LapConfig(
         track=track,
         palette=options.palette,
+        camera=options.camera,
+        style=options.style,
         width=width,
         height=height,
         seed=options.seed,
@@ -108,7 +110,16 @@ def cmd_preview(options: argparse.Namespace) -> int:
     camera = render.camera(texture, origin, look, width, height)
     geometry = TrackGeometry(*circuit.centerline.T)
     stations = np.linspace(0, geometry.length_m, 4, endpoint=False)
-    views = np.hstack([camera.render(*geometry.point_at(float(s))) for s in stations])
+    if options.camera == "godot":
+        from inertia.sim.godot.camera import CameraSpec, GodotCamera
+
+        spec = CameraSpec(width=width, height=height)
+        with GodotCamera(
+            circuit.centerline, camera_seed=options.seed, style=options.style, runoff=assets.runoff, spec=spec
+        ) as godot:
+            views = np.hstack(list(godot.render_many([(*geometry.point_at(float(s)), []) for s in stations])))
+    else:
+        views = np.hstack([camera.render(*geometry.point_at(float(s))) for s in stations])
     scale = views.shape[1] / texture.shape[1]
     top = cv2.resize(
         texture[::-1], (views.shape[1], max(1, int(texture.shape[0] * scale))), interpolation=cv2.INTER_AREA
@@ -152,6 +163,13 @@ def cmd_record(options: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_godot_install(options: argparse.Namespace) -> int:
+    from inertia.sim.godot import binary
+
+    print(binary.install())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m inertia.sim", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -162,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--palette", default="local", help=f"{', '.join(render.PALETTES)} or random")
         sub.add_argument("--size", default="160x120", help="frame size, e.g. 320x240 for the race's")
         sub.add_argument("--seed", type=int, default=0)
+        sub.add_argument("--camera", choices=("cpu", "godot"), default="cpu", help="godot: the race server's camera")
+        sub.add_argument("--style", choices=("race", "dataset"), default="race", help="Godot look (docs/SIMULATOR.md)")
 
     def driving(sub: argparse.ArgumentParser) -> None:
         common(sub)
@@ -195,6 +215,9 @@ def main(argv: list[str] | None = None) -> int:
     record.add_argument("--steer-noise", type=float, default=0.03, help="rad of noise on executed steering")
     driving(record)
     record.set_defaults(run=cmd_record)
+
+    install = commands.add_parser("godot-install", help="download and verify Godot for --camera godot")
+    install.set_defaults(run=cmd_godot_install)
 
     options = parser.parse_args(argv)
     result: int = options.run(options)

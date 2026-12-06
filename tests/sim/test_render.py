@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 
 import numpy as np
 from simulation.grand_prix.race import TrackGeometry
@@ -31,6 +32,20 @@ class RenderTest(unittest.TestCase):
         measured = render.measure(frames)
         np.testing.assert_allclose(measured["road"], palette.tarmac, atol=12)
         np.testing.assert_allclose(measured["ground"], palette.ground, atol=25)
+
+    def test_measure_finds_tinted_tarmac(self):
+        # Godot often tints the tarmac (here violet, B − G = 20); an R ≈ G ≈ B test misses it.
+        palette = replace(render.PALETTES["godot-green"], tarmac=(95, 85, 105))
+        frames = np.stack([self.frame(palette, s, 320, 240) for s in (20.0, 120.0)])
+        measured = render.measure(frames)
+        np.testing.assert_allclose(measured["road"], palette.tarmac, atol=8)
+        np.testing.assert_allclose(measured["ground"], palette.ground, atol=12)
+
+    def test_random_palettes_cover_tinted_tarmac(self):
+        tints = np.array([render.palette("random", seed).tarmac for seed in range(200)])
+        self.assertGreater((tints[:, 0] - tints[:, 1]).max(), 15)  # mauve
+        self.assertGreater((tints[:, 2] - tints[:, 1]).max(), 15)  # violet
+        self.assertLess((tints[:, 2] - tints[:, 1]).min(), -15)  # brown
 
     def test_road_follows_per_point_width(self):
         # Zandvoort's half-width varies from 0.59 to 1.29 m; the road class must too.

@@ -1,0 +1,28 @@
+; Godot 4.6 project for inertia's recreation of the race server's onboard camera.
+; Python drives it over a local socket: see inertia/sim/godot/camera.py.
+
+config_version=5
+
+[application]
+
+config/name="inertia-camera"
+run/main_scene="res://main.tscn"
+run/max_fps=0
+run/low_processor_mode=false
+
+[audio]
+
+driver/driver="Dummy"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=240
+window/vsync/vsync_mode=0
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=false
+anti_aliasing/quality/msaa_3d=0

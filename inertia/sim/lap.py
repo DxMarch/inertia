@@ -31,7 +31,9 @@ Policy = Callable[[Observation], Any]
 @dataclass(frozen=True)
 class LapConfig:
     track: str = "spielberg"  # bundled name or random:<seed>
-    palette: str = "local"  # see render.PALETTES, or random
+    palette: str = "local"  # see render.PALETTES, or random; CPU camera only
+    camera: str = "cpu"  # cpu (the public renderer's) or godot (the race server's, inertia.sim.godot)
+    style: str = "race"  # Godot only: race (kerbs, runoff, scenery) or dataset (the garage dataset's look)
     width: int = 160
     height: int = 120
     seed: int = 0
@@ -60,8 +62,22 @@ def run_lap(policy: Policy | None, config: LapConfig) -> LapResult:
     look = render.palette(config.palette, config.seed * 1_000_003 + zlib.crc32(config.track.encode()))
     if config.runoff is not None:
         look = render.replace(look, runoff=config.runoff)
-    texture, origin = render.TextureBuilder(circuit.centerline, assets.runoff).paint(look, config.seed)
-    camera = render.camera(texture, origin, look, config.width, config.height)
+    camera: Any
+    if config.camera == "godot":
+        from inertia.sim.godot.camera import CameraSpec, GodotCamera
+
+        camera = GodotCamera(
+            circuit.centerline,
+            camera_seed=config.seed,
+            style=config.style,
+            runoff=assets.runoff,
+            spec=CameraSpec(width=config.width, height=config.height),
+        )
+    elif config.camera == "cpu":
+        texture, origin = render.TextureBuilder(circuit.centerline, assets.runoff).paint(look, config.seed)
+        camera = render.camera(texture, origin, look, config.width, config.height)
+    else:
+        raise ValueError("camera must be cpu or godot")
     expert = Expert(circuit.centerline)
     if policy is None and not config.teacher_drives:
         raise ValueError("give a policy or set teacher_drives")
@@ -167,10 +183,12 @@ def run_lap(policy: Policy | None, config: LapConfig) -> LapResult:
                 break
     finally:
         env.close()
+        if hasattr(camera, "close"):
+            camera.close()
 
     summary: dict[str, Any] = {
         "track": circuit.name,
-        "palette": look.name,
+        **({"camera": "godot", "style": config.style} if config.camera == "godot" else {"palette": look.name}),
         "size": f"{config.width}x{config.height}",
         "seed": config.seed,
         "valid": reason == "completed",
