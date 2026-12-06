@@ -40,7 +40,7 @@ jobs:
       - name: Fetch weights
         env:
           WEIGHTS_REPO: brooom/inertia-weights
-          WEIGHTS_SHA: 89aaee2f22eaeb092bce0766aa339d083241f6d1
+          WEIGHTS_SHA: e9d83a66fd339d5e808aae3fae35d6a915ed5c10
         run: |
           mkdir -p weights
           for f in inertia.weights.npz driver_config.json; do
