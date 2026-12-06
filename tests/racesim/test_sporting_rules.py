@@ -89,6 +89,22 @@ class SportingRulesTest(unittest.TestCase):
         self.assertAlmostEqual(started[0] % length, pit_lane(self.track).approach_s, delta=3.0)
         self.assertEqual(seen[-1][1], "entering")  # then the server takes over
 
+    def test_wall_hit_keeps_heading_and_counts_once_per_incident(self):
+        from inertia.racesim.race import _keep_heading_on_wall_hits
+
+        def zeroing_check(scan):
+            agent.state[3:] = 0.0  # what f1tenth does on a wall hit
+            return True
+
+        agent = SimpleNamespace(state=np.array([1.0, 2.0, 0.1, 3.0, 3.4, 0.5, 0.0]), check_ttc=zeroing_check)
+        _keep_heading_on_wall_hits(SimpleNamespace(unwrapped=SimpleNamespace(sim=SimpleNamespace(agents=[agent]))))
+        self.assertTrue(agent.check_ttc(None))
+        self.assertEqual((agent.state[3], agent.state[4]), (0.0, 3.4))
+        config, car = RaceConfig(), Car(0, (0, 0, 0), "medium")
+        for now in (1.0, 1.2, 1.5, 3.0):
+            self.move(car, 1.0, False, now, config, wall=True)
+        self.assertEqual(car.wall_strikes, 2)
+
     def test_wall_hit_is_the_fifth_strike(self):
         config = RaceConfig()
         car = Car(0, (0, 0, 0), "medium")

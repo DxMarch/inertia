@@ -52,6 +52,7 @@ WEAR_PER_M_SHORT, WEAR_PER_M_LONG, SHORT_RACE_LAPS = 0.0005, 0.00022, 8
 WEAR_LATERAL_BASE, WEAR_LATERAL_LOAD = 1.337, 0.238
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
+WALL_GAP_S = 1.0  # touching the wall again within this is the same incident
 QUALIFYING_DEADLINE_MS = 100.0
 
 
@@ -112,6 +113,7 @@ class Car:
     damage: float = 0.0
     strikes: int = 0
     wall_strikes: int = 0
+    last_wall_hit: float = -math.inf
     off_track: bool = False
     lateral: float = 0.0
     compounds_used: list[str] = field(default_factory=list)
@@ -241,6 +243,7 @@ def _run_session(car: Car, config: RaceConfig, track: RaceTrack, look: Look, *, 
         },
     )
     track.runoff.install(env)
+    _keep_heading_on_wall_hits(env)
     agent = env.unwrapped.sim.agents[0]  # type: ignore[attr-defined]
     base_params = dict(agent.params)
     interval = round(1 / (PHYSICS_DT * CONTROL_HZ))
@@ -438,12 +441,29 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     ):
         car.pit_status = "approach"
     if car.retired is None and bool(getattr(agent, "in_collision", False)):
-        car.damage = min(1.0, car.damage + 0.2)
-        car.wall_strikes += 1
-        _strike(car, config)
         agent.in_collision = False
-        if car.damage >= 1.0:
-            _retire(car, "damage", config)
+        if now - car.last_wall_hit > WALL_GAP_S:
+            car.damage = min(1.0, car.damage + 0.2)
+            car.wall_strikes += 1
+            _strike(car, config)
+            if car.damage >= 1.0:
+                _retire(car, "damage", config)
+        car.last_wall_hit = now
+
+
+def _keep_heading_on_wall_hits(env) -> None:
+    """f1tenth stops a car at the wall by zeroing its state from index 3 on, heading included, which
+    turns the car to face +x and sends it round the circuit backwards. Keep the heading; it still stops."""
+    for agent in env.unwrapped.sim.agents:
+        check = agent.check_ttc
+
+        def check_keeping_heading(scan, agent=agent, check=check):
+            yaw = float(agent.state[4])
+            hit = check(scan)
+            agent.state[4] = yaw
+            return hit
+
+        agent.check_ttc = check_keeping_heading
 
 
 def _sl(g, x: float, y: float, segment: int) -> tuple[float, float]:
