@@ -1,5 +1,6 @@
 """Build a periodic metric corridor and optimize a line inside its two measured edges."""
 
+import logging
 import math
 from dataclasses import dataclass
 
@@ -7,6 +8,7 @@ import numpy as np
 
 SAMPLE_M = 0.5
 EDGE_MARGIN_M = 0.40
+_LOG = logging.getLogger(__name__)
 
 
 def _smooth(values: np.ndarray, radius: int) -> np.ndarray:
@@ -48,16 +50,22 @@ def _close_headings(heading: np.ndarray) -> np.ndarray | None:
     for _ in range(5):
         tangent = np.column_stack((np.cos(heading), np.sin(heading)))
         residual = tangent.mean(axis=0)
-        if np.linalg.norm(residual) < 1e-6:
+        error = np.linalg.norm(residual)
+        _LOG.debug("Closure residual %.6f (target < 1e-6, limit 0.35)", error)
+        if error < 1e-6:
             return heading
-        if np.linalg.norm(residual) > 0.35:
+        if error > 0.35:
             return None
         normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
         jacobian = normal.T @ normal / len(heading)
-        if np.linalg.det(jacobian) < 0.025:
+        determinant = np.linalg.det(jacobian)
+        _LOG.debug("Closure conditioning determinant %.4f (minimum 0.025)", determinant)
+        if determinant < 0.025:
             return None
         heading = heading - normal @ np.linalg.solve(jacobian, residual)
-        if np.max(np.abs(heading - original)) > 0.55:
+        correction = np.max(np.abs(heading - original))
+        _LOG.debug("Closure maximum heading correction %.4f rad (limit 0.55)", correction)
+        if correction > 0.55:
             return None
     return None
 
@@ -88,6 +96,7 @@ def build_track(
     odometry: list[tuple[float, float]] | None = None,
 ) -> Track | None:
     """Samples are station, signed midpoint curvature, and measured perpendicular width."""
+    _LOG.debug("Map distance %.2f m (range 30–2500), %d samples (minimum %.1f)", distance, len(samples), distance / 3)
     if not 30 <= distance <= 2500 or len(samples) < distance / 3:
         return None
     count = math.ceil(distance / SAMPLE_M)
@@ -101,7 +110,9 @@ def build_track(
     before = (relative_index - observed[(nearest - 1) % len(observed)]) % count
     after = (observed[nearest % len(observed)] - relative_index) % count
     gap = np.minimum(before, after) * step
-    if (odometry is None and np.max(gap) > 2.5) or np.mean(gap < 4.0) < 0.42:
+    max_gap, coverage = np.max(gap), np.mean(gap < 4.0)
+    _LOG.debug("Map edge coverage %.3f (minimum 0.42), max nearest-edge gap %.2f m", coverage, max_gap)
+    if (odometry is None and max_gap > 2.5) or coverage < 0.42:
         return None
 
     def resample(data: np.ndarray, radius: int) -> np.ndarray:
@@ -112,10 +123,13 @@ def build_track(
     if odometry:
         station, steering_curvature = np.asarray(odometry).T
         predicted = _smooth(np.interp(relative_index * step, station, steering_curvature, period=distance), 6)
-        # Steering only bridges occlusions; camera measurements anchor the geometry where visible.
+        # A near-field edge fit can miss turn-in or see the wrong edge. Bound its influence
+        # on integrated heading, while retaining measured widths for the corridor.
         vision_weight = np.clip(1.0 - gap / 2.5, 0.0, 1.0)
-        curvature = vision_weight * curvature + (1.0 - vision_weight) * predicted
+        correction = np.clip(curvature - predicted, -0.08, 0.08)
+        curvature = predicted + 0.5 * vision_weight * correction
     turning = float(curvature.sum() * step)
+    _LOG.debug("Map net turning %.3f rad (absolute range 3.1–9.5)", turning)
     if not 3.1 < abs(turning) < 9.5:
         return None
     # Distribute loop closure instead of placing a kink across the start line.
@@ -128,7 +142,9 @@ def build_track(
     centre = np.vstack((np.zeros(2), np.cumsum(tangent[:-1] * step, axis=0)))
     normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
     half_width = resample(width, 4) * 0.5
-    if np.min(half_width) <= EDGE_MARGIN_M:
+    min_width = np.min(half_width)
+    _LOG.debug("Map minimum half width %.2f m (must exceed %.2f)", min_width, EDGE_MARGIN_M)
+    if min_width <= EDGE_MARGIN_M:
         return None
     right = centre - half_width[:, None] * normal
     left = centre + half_width[:, None] * normal
@@ -136,7 +152,9 @@ def build_track(
     line = centre + offset[:, None] * normal
     segments = np.roll(line, -1, axis=0) - line
     lengths = np.linalg.norm(segments, axis=1)
-    if np.min(lengths) < 0.2 * step:
+    shortest = np.min(lengths)
+    _LOG.debug("Map shortest line segment %.3f m (minimum %.3f)", shortest, 0.2 * step)
+    if shortest < 0.2 * step:
         return None
     prev = np.roll(segments, 1, axis=0)
     cross = prev[:, 0] * segments[:, 1] - prev[:, 1] * segments[:, 0]

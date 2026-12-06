@@ -1,5 +1,6 @@
 """Learn both track edges on lap one, then follow a camera-validated racing line."""
 
+import logging
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,6 +21,7 @@ _WHEELBASE = 0.33
 _ANCHOR = 2.25
 _SEARCH = np.arange(-3.0, 3.01, 0.5)
 _VALIDATE = np.array([1.25, 1.5, 1.75, 2.0, 2.25, 2.5])
+_LOG = logging.getLogger(__name__)
 
 
 class Driver(Baseline):
@@ -94,8 +96,15 @@ class Driver(Baseline):
         if prior is not None and lap != prior[2]:
             if lap == 2 and prior[2] == 1:
                 expected = self._expected_length
+                _LOG.debug(
+                    "Map capture: grid start=%s, distance=%.2f m, expected=%s m (tolerance 15%%)",
+                    self._started_from_grid,
+                    self._station,
+                    expected,
+                )
                 if self._started_from_grid and (expected is None or abs(self._station - expected) < 0.15 * expected):
                     self.track = self._finish_map(expected)
+                _LOG.debug("Map accepted: %s", self.track is not None)
                 self._samples.clear()
                 self._odometry.clear()
             self._station = self._offset = 0.0

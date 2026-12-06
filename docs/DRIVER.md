@@ -38,8 +38,9 @@ An unknown name or an explicitly
 selected model with a missing checkpoint fails at load.
 
 `racing-line` uses the live controller on lap one and measures both road edges
-from the camera. It combines those measurements with speed and steering odometry to fit a
-closed road corridor, then minimizes line bending inside the measured width
+from the camera. Speed and steering odometry anchor the closed loop; the
+edge fits provide measured widths and correct the heading locally. The policy
+then minimizes line bending inside the measured width
 with clearance at both edges. A curvature and braking profile caps speed on
 the mapped line. The driver checks the proposed steering against the live
 edges and reverts to the live controller when the map is incomplete, the

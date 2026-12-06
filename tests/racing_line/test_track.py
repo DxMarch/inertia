@@ -13,6 +13,16 @@ def circle(radius=12.0):
 
 
 class TrackTest(unittest.TestCase):
+    def test_steering_heading_closes_loop_when_vision_underestimates_turning(self):
+        length, samples = circle()
+        flattened = [(s, 0.0, width) for s, _, width in samples]
+        steering = [(s, k * 1.25) for s, k, _ in samples]
+        track = build_track(length, flattened, steering)
+        self.assertIsNotNone(track)
+        assert track is not None
+        self.assertAlmostEqual(float(track.curvature.sum() * track.step), math.tau, places=6)
+        self.assertGreater(np.ptp(np.linalg.norm(track.left - track.right, axis=1)), 0.7)
+
     def test_fit_distributes_position_error_while_preserving_segment_lengths(self):
         angle = np.arange(120) * math.tau / 120
         biased = angle + 0.4 * np.sin(angle)
