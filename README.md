@@ -39,7 +39,7 @@ uv run python -m unittest  # unit tests in tests/
 | `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
 | `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`. |
 | `docs/` | Our docs, listed below. |
-| `tests/` | Unit tests. |
+| `tests/` | Unit tests, laid out like `inertia/` (each folder needs an `__init__.py`). |
 
 Code adapted from the template starts with a comment linking the original file.
 

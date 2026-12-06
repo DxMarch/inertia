@@ -35,6 +35,9 @@ keeping, but never edit it without the team's explicit approval.
 - The runner imports from the repo root without installing anything: no
   `src/` layout, and nothing may rely on the project being installed.
 - Race-time code must never import from `inertia/training/`.
+- Tests in `tests/` mirror `inertia/`: `inertia/strategy/tyre_strategy.py` is
+  tested in `tests/strategy/test_tyre_strategy.py`. Every test folder needs an
+  `__init__.py` so `unittest` discovers it.
 
 ## Checks
 
