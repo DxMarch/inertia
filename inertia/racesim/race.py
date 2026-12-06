@@ -849,7 +849,9 @@ def _results(cars: list[Car], ego: int, length: float, config: RaceConfig, t: fl
         "penalty_s": me.penalty_s,
         "adjusted_race_time_s": round(me.finished_at + me.penalty_s, 2) if me.finished_at is not None else None,
         "sim_time_s": round(t, 2),
-        "laps_completed": round(min(config.laps, max(0.0, me.travelled) / length), 2),
+        "laps_completed": config.laps
+        if me.finished_at is not None
+        else round(min(config.laps, max(0.0, me.travelled) / length), 2),
         "stops": me.stops,
         "compounds_used": list(dict.fromkeys(me.compounds_used)),
         "scores": me.finished_at is not None and me.stops >= 1 and len(set(me.compounds_used)) >= 2,
@@ -868,7 +870,9 @@ def _results(cars: list[Car], ego: int, length: float, config: RaceConfig, t: fl
                 "car": c.index,
                 "you": c.index == ego,
                 "policy": c.act is not None,
-                "laps": round(min(config.laps, max(0.0, c.travelled) / length), 2),
+                "laps": config.laps
+                if c.finished_at is not None
+                else round(min(config.laps, max(0.0, c.travelled) / length), 2),
                 "stops": c.stops,
                 "compounds": list(dict.fromkeys(c.compounds_used)),
                 "damage": round(c.damage, 3),
