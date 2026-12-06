@@ -383,7 +383,7 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None)
                 if car.pit_until is not None or car.retired:
                     steer, speed = 0.0, 0.0
                 if car.retired:
-                    agents[i].state[[2, 3, 5, 6]] = 0.0
+                    _park(agents[i].state)
                 else:
                     speed = _slipstream(car, cars, speeds, length, speed, steer)
                 grip = _grip_at_wear(DEFAULT_COMPOUND_SPECS[car.compound], car.wear)
@@ -685,6 +685,7 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float) -> None:
                 c.contact[partner.index] = now
                 if c.damage >= 1.0:
                     _retire(c, "damage", config)
+                    _park(agents[c.index].state)
 
 
 def _overlap(a, a_params, b, b_params) -> tuple[tuple[float, float], float] | None:
@@ -705,6 +706,11 @@ def _overlap(a, a_params, b, b_params) -> tuple[tuple[float, float], float] | No
                 sign = 1.0 if d >= 0 else -1.0
                 best = ((ax * sign, ay * sign), depth)
     return best
+
+
+def _park(state) -> None:
+    """A retired car left on track stops where it is instead of rolling on."""
+    state[[2, 3, 5, 6]] = 0.0  # steering, speed, yaw rate, slip
 
 
 def _velocity(state) -> tuple[float, float]:

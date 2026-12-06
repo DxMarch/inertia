@@ -164,6 +164,15 @@ class ContactTest(unittest.TestCase):
         self.assertEqual((cars[0].contact_strikes, cars[0].damage), (1, 0.2))
         self.assertEqual((cars[1].strikes, cars[1].damage), (0, 0.0))
 
+    def test_car_retired_by_an_impact_is_parked(self):
+        cars, agents = self._pair(6.0, 0.0)
+        cars[0].damage = 0.99
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        _contacts(cars, agents, RaceConfig(keep_retired=True), 1.0)
+        self.assertEqual(cars[0].retired, "damage")
+        self.assertEqual(agents[0].state[3], 0.0)
+
     def test_cleared_car_is_not_hit(self):
         cars, agents = self._pair(5.0, 0.0, front_retired=True)
         cars[1].cleared = True
