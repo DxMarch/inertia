@@ -59,6 +59,7 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | [TRAINING.md](docs/TRAINING.md) | The dataset release, shards and split, and training compute (Modal or local GPU) |
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
+| [IDEAS.md](docs/IDEAS.md) | Parked ideas (e.g. Godot-rendered training data) and when to revisit them |
 
 ## Local simulator
 
