@@ -17,6 +17,7 @@ from pathlib import Path
 import cv2
 
 from inertia.racesim.base.circuits import EVENT_TRACKS, track_name
+from inertia.racesim.expert import DIFFICULTIES
 from inertia.racesim.policies import load_policy
 from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
 
@@ -32,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--grid-slot", type=int, default=3)
     parser.add_argument("--qualifying-laps", type=int, default=0, help="solo timed laps per car to set the grid")
     parser.add_argument("--qualifying-deadline-ms", type=float, default=QUALIFYING_DEADLINE_MS, help="0 = off")
-    parser.add_argument("--opponent-speeds", type=float, nargs="+", default=[4.6, 4.8, 5.0])
+    parser.add_argument("--difficulty", choices=list(DIFFICULTIES), default="medium", help="scripted bots' skill")
     parser.add_argument("--pit-window", type=int, nargs=2, default=None, help="first and last lap (default 2..laps-1)")
     parser.add_argument("--wear-scale", type=float, default=None, help="tyre wear multiplier (default 10 / laps)")
     parser.add_argument("--deadline-ms", type=float, default=0.0, help="retire on the first slower action (0 = off)")
@@ -75,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         opponents=args.opponents,
         grid_slot=args.grid_slot,
         seed=args.seed,
-        opponent_speeds=tuple(args.opponent_speeds),
+        difficulty=args.difficulty,
         pit_window=tuple(args.pit_window) if args.pit_window else default_window,
         deadline_ms=args.deadline_ms,
         max_strikes=args.max_strikes,

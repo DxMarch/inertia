@@ -33,7 +33,7 @@ from inertia.contract import (
 )
 from inertia.racesim.base.runoff import wheel_track_excesses
 from inertia.racesim.camera import CAR_COLOURS, CarPose, Look, RaceCamera
-from inertia.racesim.expert import Expert, Noise
+from inertia.racesim.expert import DIFFICULTIES, Expert, Traffic, with_noise
 from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.track import RaceTrack
 from inertia.racesim.venue import RAMP_M, pit_lane
@@ -55,7 +55,7 @@ class RaceConfig:
     opponents: int = 3
     grid_slot: int = 3  # 0 = pole
     seed: int = 0
-    opponent_speeds: tuple[float, ...] = (4.6, 4.8, 5.0)
+    difficulty: str = "medium"  # bots: easy, medium, hard or expert
     track_degradation: float = 1.0
     track_abrasion: float = 1.0
     pit_window: tuple[int, int] = (2, 9)
@@ -235,10 +235,9 @@ def run_race(
         if policy is not None:
             compound = "medium"
         else:
-            speed = config.opponent_speeds[opponent % len(config.opponent_speeds)]
-            noise = Noise() if config.opponent_noise else Noise.off()
+            skill = with_noise(DIFFICULTIES[config.difficulty], config.opponent_noise)
             offset = float(rng.uniform(-0.3, 0.3))
-            expert = Expert(track, max_speed=speed, lateral_offset_m=offset, noise=noise, seed=config.seed * 100 + i)
+            expert = Expert(track, skill, lateral_offset_m=offset, seed=config.seed * 100 + i)
             compound = ("medium", "hard", "soft")[opponent % 3]
         if config.qualifying_laps:
             if i == ego:
@@ -247,9 +246,7 @@ def run_race(
                 solo_policy = opponent_factory() if opponent_factory is not None else None
             solo = _make_car(0, colour, compound, solo_policy, quali_info)
             if expert is not None:
-                solo.expert = Expert(
-                    track, max_speed=speed, lateral_offset_m=offset, noise=noise, seed=config.seed * 100 + i
-                )
+                solo.expert = Expert(track, skill, lateral_offset_m=offset, seed=config.seed * 100 + i)
             solo.qualifying = _QualifyingLaps()
             _run_session([solo], 0, quali_config, track, look)
             qualifying.append(
@@ -342,8 +339,18 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None)
                     if car.expert is not None and car.pit_until is None and not car.retired:
                         px, py, pyaw = map(float, poses[car.index])
                         lap = car.lap(length)
-                        steer, target = car.expert.control(px, py, pyaw, float(speeds[car.index]), car.station, lap)
-                        car.control = (steer, _follow(car, target, cars, speeds, length))
+                        traffic = [
+                            Traffic(
+                                (other.travelled - car.travelled + length / 2) % length - length / 2,
+                                other.lateral,
+                                float(speeds[other.index]),
+                            )
+                            for other in cars
+                            if other is not car and _on_track(other)
+                        ]
+                        car.control = car.expert.control(
+                            px, py, pyaw, float(speeds[car.index]), car.station, lap, traffic, car.lateral
+                        )
                         if not qualifying:
                             box_lap = max(1, int((car.travelled + pit_lane(track).box_m) // length) + 1)
                             _bot_pit(car, box_lap, config, length)  # decide for the lap the next box falls on
