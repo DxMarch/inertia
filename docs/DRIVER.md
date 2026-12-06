@@ -39,7 +39,8 @@ inside `weights_dir`; any failure there fails the run.
   NumPy only.
 - `driver_config.json` (optional): overrides `speed_cap`, `lost_speed`,
   `steer_ema`, `steer_rate` and `speed_gain` (defaults in `inertia/driver.py`).
-  Unknown keys fail `load`.
+  `"policy": "learned"` from older configs is accepted; any other policy and
+  unknown keys fail `load`.
 
 ## Observation
 

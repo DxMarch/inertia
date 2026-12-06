@@ -48,6 +48,10 @@ class Driver:
         self.config = dict(DEFAULT_CONFIG)
         if (weights_dir / CONFIG_FILE).is_file():
             overrides = json.loads((weights_dir / CONFIG_FILE).read_text())
+            # Older configs select the policy; only the CNN exists now.
+            policy = overrides.pop("policy", "learned")
+            if policy != "learned":
+                raise ValueError(f"policy {policy!r} was removed; only 'learned' is supported")
             unknown = set(overrides) - set(DEFAULT_CONFIG)
             if unknown:
                 raise ValueError(f"unknown {CONFIG_FILE} keys: {sorted(unknown)}")
