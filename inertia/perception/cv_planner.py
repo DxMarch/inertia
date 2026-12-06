@@ -4,6 +4,7 @@
 """Camera geometry and speed planning for the official solo time trial."""
 
 import math
+from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
@@ -12,10 +13,46 @@ from simulation.grand_prix.policy import Action, Observation
 _DISTANCES = np.arange(1.0, 10.25, 0.25)
 _LATERAL = np.linspace(-7.0, 7.0, 561)
 _HALF_WIDTH = 1.1
-_MAX_SPEED = 6.8
-_LATERAL_ACCEL = 4.2
-_BRAKING = 3.4
-_REACTION_S = 0.25
+
+
+@dataclass(frozen=True)
+class PlannerParams:
+    max_speed: float = 6.8
+    lateral_accel: float = 4.2
+    braking: float = 3.4
+    reaction_s: float = 0.25
+    lookahead_base: float = 0.90
+    lookahead_gain: float = 0.16
+    lookahead_min: float = 1.0
+    lookahead_max: float = 1.75
+    braking_buffer: float = 0.6
+    terminal_speed: float = 1.6
+    steer_clamp: float = 0.4
+
+
+DEFAULT_PARAMS = PlannerParams(
+    max_speed=7.8097,
+    lateral_accel=6.6278,
+    braking=4.77,
+    reaction_s=0.12,
+    lookahead_base=0.9118,
+    lookahead_gain=0.1711,
+    lookahead_min=1.1068,
+    lookahead_max=2.0536,
+    braking_buffer=0.6832,
+    terminal_speed=1.6477,
+    steer_clamp=0.3722,
+)
+
+
+def pool_frame(frame: np.ndarray) -> np.ndarray:
+    """Keep CPU-rendered frames intact and average Godot RGB over 2×2 blocks."""
+    if frame.shape == (120, 160, 3):
+        return frame
+    if frame.shape != (240, 320, 3):
+        raise ValueError(f"unsupported camera shape: {frame.shape}")
+    pooled = frame.reshape(120, 2, 160, 2, 3).mean(axis=(1, 3), dtype=np.float32)
+    return np.asarray(np.rint(pooled), dtype=np.uint8)
 
 
 @lru_cache(maxsize=4)
@@ -75,34 +112,45 @@ def _centerline(frame: np.ndarray, calibration=()) -> tuple[np.ndarray, np.ndarr
     return _DISTANCES[: len(centers)], np.asarray(centers)
 
 
-def _target_speed(x: np.ndarray, y: np.ndarray, current_speed: float) -> float:
+def _target_speed(x: np.ndarray, y: np.ndarray, current_speed: float, params: PlannerParams) -> float:
     # Curvature from triples of projected centers spaced one metre apart.
     dx = np.diff(x[::4])
     dy = np.diff(y[::4])
     lengths = np.hypot(dx, dy)
     headings = np.arctan2(dy, dx)
     curvature = np.abs(np.diff(headings)) / ((lengths[:-1] + lengths[1:]) / 2)
-    limits = np.sqrt(_LATERAL_ACCEL / np.maximum(curvature, 1e-4))
+    limits = np.sqrt(params.lateral_accel / np.maximum(curvature, 1e-4))
     distance = np.r_[x[::4][1:-1], x[-1]]
-    limits = np.r_[limits, 1.6 if x[-1] < _DISTANCES[-1] else _MAX_SPEED]
-    available = np.maximum(0.0, distance - max(0.0, current_speed) * _REACTION_S - 0.6)
-    return float(min(_MAX_SPEED, np.min(np.sqrt(limits**2 + 2 * _BRAKING * available))))
+    limits = np.r_[limits, params.terminal_speed if x[-1] < _DISTANCES[-1] else params.max_speed]
+    available = np.maximum(0.0, distance - max(0.0, current_speed) * params.reaction_s - params.braking_buffer)
+    return float(min(params.max_speed, np.min(np.sqrt(limits**2 + 2 * params.braking * available))))
 
 
 class Driver:
     camera_calibration = ()
 
+    def __init__(self, params: PlannerParams = DEFAULT_PARAMS) -> None:
+        self.params = params
+
     def drive(self, observation: Observation) -> Action:
-        x, y = _centerline(observation.frame, self.camera_calibration)
+        frame = observation.frame
+        if frame.shape == (240, 320, 3):
+            frame = pool_frame(frame)
+        x, y = _centerline(frame, self.camera_calibration)
         if not len(x):
             return Action(0.0, 0.0)
-        lookahead = np.clip(0.90 + 0.16 * observation.speed_mps, 1.0, 1.75)
+        params = self.params
+        lookahead = np.clip(
+            params.lookahead_base + params.lookahead_gain * observation.speed_mps,
+            params.lookahead_min,
+            params.lookahead_max,
+        )
         forward = min(lookahead, x[-1])
         lateral = float(np.interp(forward, x, y))
         curvature = 2 * lateral / (forward**2 + lateral**2)
-        steer = float(np.clip(math.atan(0.33 * curvature), -0.4, 0.4))
-        local_limit = math.sqrt(_LATERAL_ACCEL / max(abs(curvature), 1e-4))
-        speed = min(local_limit, _target_speed(x, y, observation.speed_mps))
+        steer = float(np.clip(math.atan(0.33 * curvature), -params.steer_clamp, params.steer_clamp))
+        local_limit = math.sqrt(params.lateral_accel / max(abs(curvature), 1e-4))
+        speed = min(local_limit, _target_speed(x, y, observation.speed_mps, params))
         return Action(steer, speed)
 
 
