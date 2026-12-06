@@ -27,10 +27,13 @@ def model_pixels(frames: np.ndarray) -> np.ndarray:
 
 class Perception:
     def __init__(self, weights_dir: Path) -> None:
+        checkpoint = weights_dir / CHECKPOINT
+        if checkpoint.resolve().parent != weights_dir.resolve() or not checkpoint.is_file():
+            raise FileNotFoundError(f"missing staged checkpoint: {checkpoint}")
         # The default driver and its CI don't require torch.
         self.torch = import_module("torch")
         self.torch.set_num_threads(1)
-        self.model: Any = self.torch.jit.load(str(weights_dir / CHECKPOINT), map_location="cpu").eval()
+        self.model: Any = self.torch.jit.load(str(checkpoint), map_location="cpu").eval()
         with self.torch.inference_mode():
             self.model(self.torch.zeros((1, HEIGHT, WIDTH, 3), dtype=self.torch.uint8))
 

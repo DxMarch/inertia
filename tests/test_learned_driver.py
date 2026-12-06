@@ -1,12 +1,14 @@
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
 from simulation.grand_prix.policy import Observation
 
 from inertia.learned_driver import Driver, SpeedParams
-from inertia.perception.learned import model_pixels
+from inertia.perception.learned import CHECKPOINT, model_pixels
 from tests.test_driver import race_observation
 
 
@@ -53,3 +55,21 @@ class LearnedDriverTest(unittest.TestCase):
         action = driver.drive(obs)
         self.assertEqual(action.steering_rad, 0.0)
         self.assertEqual(action.target_speed_mps, 0.0)
+
+    def test_weights_cannot_be_loaded_from_outside_staged_directory(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outside = root / "outside.pt"
+            outside.touch()
+            weights = root / "weights"
+            weights.mkdir()
+            (weights / CHECKPOINT).symlink_to(outside)
+            with self.assertRaises(FileNotFoundError):
+                Driver().load(weights)
+
+    @unittest.skipUnless(find_spec("inertia.training.policies"), "model factory not installed")
+    def test_factory_plugin_registers_no_argument_driver(self):
+        from inertia.training.policies import registry
+
+        policy = registry(["inertia.training.learned_plugin"])["learned-perception"]
+        self.assertIsInstance(policy.driver(), Driver)

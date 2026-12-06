@@ -13,6 +13,7 @@ from simulation.grand_prix.time_trial import TimeTrialConfig, run_lap
 from inertia.learned_driver import Driver, SpeedParams
 
 _BOUNDS = np.array(((4.0, 8.0), (1.5, 6.0), (0.3, 2.0), (0.0, 0.9)))
+_INITIAL = SpeedParams(6.0, 3.5, 0.8, 0.35)
 
 
 def _lap(weights: Path, track: str, cutoff: float, seed: int, params: SpeedParams) -> tuple[float, dict]:
@@ -33,7 +34,7 @@ def tune(
 ) -> SpeedParams:
     rng = np.random.default_rng(seed)
     lows, highs = _BOUNDS.T
-    population = np.vstack((astuple(SpeedParams()), rng.uniform(lows, highs, size=(population_size - 1, len(lows)))))
+    population = np.vstack((astuple(_INITIAL), rng.uniform(lows, highs, size=(population_size - 1, len(lows)))))
     seen: dict[SpeedParams, float] = {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         for generation in range(generations):

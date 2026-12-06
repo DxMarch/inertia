@@ -14,10 +14,10 @@ _WHEELBASE_M = 0.33
 
 @dataclass(frozen=True)
 class SpeedParams:
-    max_speed_mps: float = 6.0
-    lateral_accel_mps2: float = 3.5
-    steering_weight: float = 0.8
-    brake_gain: float = 0.35
+    max_speed_mps: float = 7.125700948869508
+    lateral_accel_mps2: float = 6.0
+    steering_weight: float = 1.4042649204563618
+    brake_gain: float = 0.44438558670507844
 
     def target_speed(self, steer: float, curvature: float, grip: float, speed: float) -> float:
         turning = abs(math.tan(steer)) / _WHEELBASE_M

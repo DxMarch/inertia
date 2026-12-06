@@ -5,7 +5,7 @@ when to revisit.
 
 ## Approach: learned perception, hand-written driving
 
-An opt-in policy using [learned perception](TRAINING.md#steering-and-curvature-cnn).
+An opt-in policy using [learned perception](LEARNED_PERCEPTION.md).
 Learn only what is hard to write by hand; keep the rest as short rules we can
 tune and fix between rounds.
 
