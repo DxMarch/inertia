@@ -19,11 +19,26 @@ track-limit strikes, action latency and missed deadlines) and exits zero only wh
 finishes and served a valid pit stop. Code: `inertia/racesim/` (development only, like
 `inertia/training/`; race-time code must never import it).
 
-Driving is exactly that of `inertia/racesim/base/`, our copy of the organizers' public practice simulator ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim) at `e91c1b4`):
+Driving is exactly that of the organizers' public practice simulator, imported from its package ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim) at `e91c1b4`):
 the same F1TENTH single-track model, RK4 at 0.01 s, 20 Hz control, 8 m/s cap, run-off
 surfaces and track-limit test. Everything below is added on top.
 
-| | Solo lap (`inertia.racesim.base lap`) | `inertia.racesim` |
+## Circuits
+
+`--track` takes the organizers' four bundled circuits plus any added under
+`inertia/racesim/data/circuits/`. Add one from a TUM-format survey
+(`x_m,y_m,w_tr_right_m,w_tr_left_m` at real scale, e.g. from the
+[TUM racetrack database](https://github.com/TUMFTM/racetrack-database)):
+
+```sh
+uv run python -m inertia.racesim.circuits add path/to/Monza.csv
+```
+
+It scales the survey like the organizers' own map build (positions × 0.08, widths × 0.155) and
+writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, armco) to edit.
+Without a venue entry, the pit lane runs 40 m along the right of the start line.
+
+| | Solo lap (`gp-sim lap`) | `inertia.racesim` |
 | --- | --- | --- |
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
 | Cars | Ours only | Ours only (radar slots invalid, position 1) |

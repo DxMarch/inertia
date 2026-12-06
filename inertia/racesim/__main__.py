@@ -15,8 +15,8 @@ from pathlib import Path
 
 import cv2
 
-from inertia.racesim.base.circuits import EVENT_TRACKS, track_name
 from inertia.racesim.camera import CAR_COLOURS
+from inertia.racesim.circuits import circuit_name, circuit_names
 from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.policies import load_policy
 from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
@@ -25,7 +25,7 @@ from inertia.racesim.track import RaceTrack
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--track", required=True, type=str.title, choices=EVENT_TRACKS)
+    parser.add_argument("--track", required=True, type=circuit_name, choices=circuit_names())
     parser.add_argument("--policy", type=Path, default=Path("."), help="policy source directory")
     parser.add_argument("--entry-point", default="driver:Drive")
     parser.add_argument("--weights-dir", type=Path)
@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
 
     default_window = (max(1, min(2, args.laps - 1)), max(1, args.laps - 1))
     config = RaceConfig(
-        track=track_name(args.track),
+        track=args.track,
         laps=args.laps,
         seed=args.seed,
         pit_window=tuple(args.pit_window) if args.pit_window else default_window,

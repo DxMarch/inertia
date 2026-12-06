@@ -2,7 +2,7 @@
 
 Opponents and everything that needs them (radar, slipstream, dirty air, car contact, the grid)
 live on the race-bots branch. What is modelled, and how closely (see docs/RACESIM.md):
-  * Physics: f1tenth single-track model and the organizers' runoff surfaces (`inertia.racesim.base`).
+  * Physics: f1tenth single-track model and the organizers' runoff surfaces (`simulation.grand_prix`).
   * Camera: `RaceCamera` (NumPy) or `GodotCamera` (Godot 4), the server-style 320×240 view.
   * Tyres: wear per metre (more in corners) and grip from the compound specs in `race_info`.
   * Pit stops: inside the pit window a request takes the car into a pit lane along the venue's
@@ -21,8 +21,7 @@ from typing import Any, TypedDict
 
 import gymnasium as gym
 import numpy as np
-
-from inertia.contract import (
+from simulation.grand_prix.policy import (
     Action,
     CarState,
     FrameHistory,
@@ -30,7 +29,8 @@ from inertia.contract import (
     OpponentReading,
     RaceSituation,
 )
-from inertia.racesim.base.runoff import wheel_track_excesses
+from simulation.grand_prix.runoff import wheel_track_excesses
+
 from inertia.racesim.camera import CAR_COLOURS, Look, RaceCamera
 from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.track import RaceTrack
@@ -152,7 +152,7 @@ def _act(car: Car, observation: Observation) -> Action:
     action = car.act(observation)
     car.latencies.append((time.perf_counter() - started) * 1000)
     if not isinstance(action, Action):
-        raise TypeError(f"drive() must return the runner's Action (inertia.contract), got {type(action)}")
+        raise TypeError(f"drive() must return the runner's Action (simulation.grand_prix.policy), got {type(action)}")
     return action
 
 
@@ -222,7 +222,7 @@ def _run_session(car: Car, config: RaceConfig, track: RaceTrack, look: Look, *, 
         else RaceCamera(track, look, seed=config.seed)
     )
     env = gym.make(
-        "inertia.racesim.base.f1tenth_gym:f1tenth-v0",
+        "f1tenth_gym:f1tenth-v0",
         config={
             "map": track.assets.track,
             "seed": config.seed,

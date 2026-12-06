@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
+from simulation.grand_prix.race import TrackGeometry
+from simulation.grand_prix.runoff import RunoffMap
+from simulation.grand_prix.time_trial import TrackAssets
 
-from inertia.racesim.base.race import TrackGeometry
-from inertia.racesim.base.runoff import RunoffMap
-from inertia.racesim.base.time_trial import TrackAssets, load_track_assets
+from inertia.racesim.circuits import circuit_name, load_circuit
 
 PROFILE_STEP_M = 0.1
 
@@ -21,7 +22,8 @@ class RaceTrack:
 
     @classmethod
     def load(cls, name: str) -> "RaceTrack":
-        assets = load_track_assets(name)
+        name = circuit_name(name)
+        assets = load_circuit(name)
         return cls(name, assets, TrackGeometry(*assets.centerline_widths.T))
 
     @property

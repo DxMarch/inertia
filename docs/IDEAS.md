@@ -33,7 +33,7 @@ let our own model drive, record where it goes wrong, and label the corrections
   320×240). Their Godot setup is in the private simulator, so we'd rebuild it.
 - Godot 4 plus a virtual display (`xvfb`) or GPU rendering on Modal.
 - A bridge that renders a frame from the simulator's car pose
-  (`inertia.racesim.base` physics) every control tick.
+  (`simulation.grand_prix` physics) every control tick.
 
 **Why parked:** about a day of work, and our scene would only approximate theirs.
 We already have ~56,000 real Godot frames, including recovery data.
@@ -64,7 +64,7 @@ Godot-rendered training data above.
 
 ## Render the local simulator on the GPU
 
-**Idea:** port `inertia/racesim/base/pov.py` (a flat textured ground plane under
+**Idea:** port `simulation/grand_prix/pov.py` (a flat textured ground plane under
 a sky gradient, about 40 lines) to a batched PyTorch texture lookup, so one GPU
 renders thousands of cars at once.
 

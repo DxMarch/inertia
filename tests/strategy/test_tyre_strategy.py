@@ -1,8 +1,8 @@
 import unittest
 
 import numpy as np
+from simulation.grand_prix.policy import CarState, Observation, RaceSituation
 
-from inertia.contract import CarState, Observation, RaceSituation
 from inertia.driver import Driver
 from inertia.strategy.tyre_strategy import (
     choose_pit_compound,
