@@ -47,7 +47,7 @@ from inertia.racesim.pit import (
     EXIT_SPEED_MPS,
     PHASES,
     SERVER_PHASES,
-    lane_blend,
+    lane_pose,
     pit_lane,
 )
 from inertia.racesim.track import RaceTrack
@@ -632,7 +632,7 @@ def _bot_pit(car: Car, lap: int, config: RaceConfig, length: float) -> None:
 
 def _pit_lane(car: Car, agent, track: RaceTrack, now: float, dt: float) -> None:
     """The server's part of the stop, on rails: entering, serving, exiting and merging."""
-    g, state, lane = track.geometry, agent.state, pit_lane(track)
+    state, lane = agent.state, pit_lane(track)
     speed = 0.0
     if car.pit_status == "serving":
         if now >= car.serve_until:
@@ -655,10 +655,7 @@ def _pit_lane(car: Car, agent, track: RaceTrack, now: float, dt: float) -> None:
             car.pit_status = "merging"
         elif car.pit_status == "merging" and car.pit_progress >= lane.length_m:
             car.pit_status, speed = "complete", EXIT_SPEED_MPS
-    blend = lane_blend(lane, car.pit_progress)
-    start = car.pit_lateral if car.pit_progress < lane.box_m else 0.0
-    station = (lane.entry_s + car.pit_progress) % track.length_m
-    x, y, yaw = g.point_at(station, start * (1 - blend) + lane.lateral_m * blend)
+    x, y, yaw = lane_pose(track, lane, car.pit_progress, car.pit_lateral)
     state[0], state[1], state[4] = x, y, yaw
     state[2] = state[5] = state[6] = 0.0
     state[3] = speed
