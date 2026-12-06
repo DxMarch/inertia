@@ -309,7 +309,7 @@ def evaluate_residual(weights_dir: Path, tracks: tuple[str, ...], seed: int) -> 
                     grid_slot=opponents,
                     laps=laps,
                     pit_window=PIT_WINDOW,
-                    cutoff_s=150.0,
+                    cutoff_s=None if opponents else 150.0,
                 ),
             )
             if opponents:
