@@ -380,7 +380,7 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     window = (
         config.pit_window[0] <= lap - 1 <= config.pit_window[1] or config.pit_window[0] <= lap <= config.pit_window[1]
     )
-    if crossed and car.pit_requested and window and car.finished_at is None:
+    if crossed and car.pit_requested and window and car.travelled < config.laps * length:
         car.pit_until = now + config.pit_loss_s
         car.compound = car.pit_compound or car.compound
         car.compounds_used.append(car.compound)
