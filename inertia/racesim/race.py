@@ -652,6 +652,8 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float) -> None:
     bodies = [car for car in cars if _on_track(car)]
     for a, car in enumerate(bodies):
         for other in bodies[a + 1 :]:
+            if not (_on_track(car) and _on_track(other)):
+                continue  # cleared by an earlier impact in this pass
             i, j = car.index, other.index
             me, them = agents[i].state, agents[j].state
             hit = _overlap(me, agents[i].params, them, agents[j].params)

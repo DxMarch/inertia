@@ -172,6 +172,24 @@ class ContactTest(unittest.TestCase):
         _contacts(cars, agents, RaceConfig(), 1.0)
         self.assertEqual((agents[0].state[3], cars[0].strikes), (5.0, 0))
 
+    def test_car_cleared_by_an_impact_hits_nothing_else(self):
+        import types
+
+        import numpy as np
+
+        from inertia.racesim.race import Car, RaceConfig, _contacts
+
+        cars, agents = self._pair(6.0, 0.0)
+        cars[0].damage = 0.99
+        cars.append(Car(2, (0, 255, 0), "medium"))
+        state = np.zeros(7)
+        state[0] = -0.55
+        agents.append(types.SimpleNamespace(state=state, params=self.PARAMS))
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertTrue(cars[0].cleared)
+        self.assertEqual(cars[2].strikes, 0)
+        self.assertEqual(cars[2].damage, 0.0)
+
     def test_repeated_touches_within_a_second_are_one_incident(self):
         from inertia.racesim.race import RaceConfig, _contacts
 
