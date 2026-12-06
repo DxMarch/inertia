@@ -79,7 +79,7 @@ For remote training or ranking, use the same commands with `--backend modal`:
 ```sh
 uv run python -m inertia.training --backend modal train mean
 uv run python -m inertia.training --backend modal list
-uv run python -m inertia.training --backend modal benchmark --format csv
+uv run python -m inertia.training --backend modal benchmark --format csv --lap-details solo-laps.json
 ```
 
 The `inertia-model-factory` app uses the existing `inertia-dataset` Volume and
@@ -123,13 +123,29 @@ Evaluate offline on Zandvoort, then drive local laps with the public simulator
 differently, so a model trained only on Godot frames may behave differently there
 (see [DATA.md](DATA.md#cameras)).
 
-The leaderboard replays the same full held-out split for every registered
-artifact, with a fresh driver per recorded episode. Untrained policies are
-reported separately. It reports frame-weighted steering and target-speed
-MAE/RMSE in physical units, ranking by the mean of steering MAE / 0.8 rad and
-speed MAE / 8 m/s (lower is better). Drivers receive recorded camera/speed and
-available tyre wear; neither opponent radar nor race situation is reconstructed.
-Teacher agreement does not measure lap time, stability or pit strategy. The
-`benchmark.Evaluator` interface accepts a factory for loaded drivers, so a race
-simulator can supply a separate closed-loop evaluation without changing the
-registry or plug-ins.
+The leaderboard runs one closed-loop solo lap per registered artifact on
+Spielberg, Silverstone, Spa and Zandvoort, using the same engine as
+`gp-sim lap`. Each lap starts with a fresh driver, seed 0 and a 130 s
+simulated cutoff (override with `--cutoff SECONDS`). Modal runs these jobs
+in parallel. The leaderboard orders by most valid laps, then fastest total
+time for drivers with four valid laps. Otherwise ties favor more completed
+laps (including ones invalidated by track limits), greater mean progress
+across circuits, fewer collisions, and fewer track-limit excursions. Offline
+score is the final performance tiebreaker. Use `--lap-details PATH` to save
+per-track completion, elapsed time, stop reason, progress, excursions and
+action p50/p99/max latency as JSON. Latency measures the driver call only,
+not rendering, loading or transport; it does not enforce a deadline.
+
+Offline score is the mean of steering MAE / 0.8 rad and speed MAE / 8 m/s
+(lower is better). Replay uses the same held-out Zandvoort frames for every
+artifact, with a fresh driver per episode or independent pose. It supplies
+recorded camera/speed and available tyre wear, not reconstructed opponent
+radar or race situation. Use `--offline-only` to skip laps and show steering
+and speed MAE/RMSE in physical units. Untrained policies are reported separately.
+Use repeatable `--policy NAME` to select entrants when a shared registry has
+artifacts whose plug-ins are not available in the current checkout.
+
+Solo laps do not exercise race traffic, tyres or pit strategy, and their
+CPU-rendered camera differs from the official race view. The
+`benchmark.Evaluator` interface can also accept a separate race evaluator
+without changing registry artifacts or plug-ins.

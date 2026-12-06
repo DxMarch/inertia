@@ -127,3 +127,6 @@ class FactoryTest(unittest.TestCase):
         self.assertAlmostEqual(rows[1].evaluation.metrics["target_speed_mae_mps"], 1.0)
         self.assertIn("1,speed-linear,", render(rows, "csv"))
         self.assertIn("| 2 | mean |", render(rows, "markdown"))
+        rows, missing = rank_models({"mean": specs["mean"]}, self.models, evaluator, policies=["mean"])
+        self.assertEqual([row.policy for row in rows], ["mean"])
+        self.assertEqual(missing, [])

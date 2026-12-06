@@ -12,6 +12,7 @@ from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRecord, ModelRegistry, path_component
 from inertia.training.policies import registry
+from inertia.training.solo import LapJob, LapResult, run_registered_lap
 
 app = modal.App("inertia-model-factory")
 dataset_volume = modal.Volume.from_name("inertia-dataset")
@@ -40,10 +41,21 @@ def train_remote(policy: str, plugins: list[str], seed: int) -> ModelRecord:
 
 
 @app.function(image=image, volumes=volumes, timeout=3600, memory=16384, cpu=4)
-def benchmark_remote(plugins: list[str]) -> tuple[list[Result], list[str]]:
+def benchmark_remote(plugins: list[str], policies: list[str] | None) -> tuple[list[Result], list[str]]:
     dataset_volume.reload()
     model_volume.reload()
-    return rank_models(registry(plugins), ModelRegistry(model_root), ReplayEvaluator(Dataset.open(dataset_root).test))
+    return rank_models(
+        registry(plugins),
+        ModelRegistry(model_root),
+        ReplayEvaluator(Dataset.open(dataset_root).test),
+        policies=policies,
+    )
+
+
+@app.function(image=image, volumes={str(model_root): model_volume}, timeout=1800, memory=8192, cpu=2)
+def lap_remote(job: LapJob, plugins: list[str], cutoff_s: float) -> LapResult:
+    model_volume.reload()
+    return run_registered_lap(job, registry(plugins), ModelRegistry(model_root), cutoff_s)
 
 
 def list_remote() -> list[ModelRecord]:

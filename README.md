@@ -88,13 +88,14 @@ official servers.
 
 ## Model factory and policy leaderboard
 
-Train the two reference policies on the garage dataset and compare them on
+Train the two reference policies on the garage dataset, then compare their
+closed-loop solo laps on all four public circuits and their offline error on
 held-out Zandvoort:
 
 ```sh
 uv run python -m inertia.training train mean
 uv run python -m inertia.training train speed-linear
-uv run python -m inertia.training benchmark
+uv run python -m inertia.training benchmark --lap-details data/solo-laps.json
 ```
 
 Add `--backend modal` before a subcommand to use the private Modal dataset and

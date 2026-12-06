@@ -2,7 +2,7 @@
 
 import csv
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
@@ -78,23 +78,32 @@ class Result:
 
 
 def rank_models(
-    specs: dict[str, PolicySpec], models: ModelRegistry, evaluator: Evaluator
+    specs: dict[str, PolicySpec],
+    models: ModelRegistry,
+    evaluator: Evaluator,
+    *,
+    policies: Collection[str] | None = None,
 ) -> tuple[list[Result], list[str]]:
+    selected = specs.keys() if policies is None else set(policies)
+    if unknown := selected - specs.keys():
+        raise ValueError(f"unregistered policies: {', '.join(sorted(unknown))}; include their --plugin modules")
     ranked = []
     found = set()
     for record in models.list():
+        if policies is not None and record.policy not in selected:
+            continue
         if record.policy not in specs:
             raise ValueError(f"unregistered policy {record.policy!r}; include its --plugin module")
         weights = models.path(record.policy, record.version) / "weights"
         ranked.append(Result(record.policy, record.version, evaluate(specs[record.policy], weights, evaluator)))
         found.add(record.policy)
     ranked.sort(key=lambda row: (row.evaluation.score, row.policy, row.version))
-    return ranked, sorted(specs.keys() - found)
+    return ranked, sorted(selected - found)
 
 
-def render(results: list[Result], fmt: str) -> str:
+def render(results: list[Result], fmt: str, *, score_label: str = "score") -> str:
     fields = list(dict.fromkeys(key for row in results for key in row.evaluation.metrics))
-    header = ["rank", "policy", "version", "score", *fields]
+    header = ["rank", "policy", "version", score_label, *fields]
     rows = [
         [str(i), row.policy, row.version, f"{row.evaluation.score:.6f}"]
         + [f"{row.evaluation.metrics[key]:.6g}" if key in row.evaluation.metrics else "" for key in fields]

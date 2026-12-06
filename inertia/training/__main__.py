@@ -6,11 +6,14 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from simulation.grand_prix.cli import positive_seconds
+
 from inertia.training.benchmark import ReplayEvaluator, rank_models, render
 from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import registry
+from inertia.training.solo import lap_jobs, rank_laps, run_registered_lap
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -33,6 +36,10 @@ def main(argv: list[str] | None = None) -> None:
     fetch.add_argument("destination", type=Path)
     benchmark = commands.add_parser("benchmark")
     benchmark.add_argument("--format", choices=("markdown", "csv"), default="markdown")
+    benchmark.add_argument("--policy", action="append", help="rank only this policy's artifacts; repeatable")
+    benchmark.add_argument("--offline-only", action="store_true", help="skip the public simulator")
+    benchmark.add_argument("--cutoff", type=positive_seconds, default=130.0, help="simulated seconds per solo lap")
+    benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
     args = parser.parse_args(argv)
     models = ModelRegistry(args.registry)
 
@@ -68,18 +75,38 @@ def main(argv: list[str] | None = None) -> None:
         else:
             models.fetch(args.policy, args.version, args.destination)
     else:
+        if args.offline_only and args.lap_details is not None:
+            parser.error("--lap-details requires closed-loop benchmarking")
         if args.backend == "modal":
-            from inertia.training.modal_app import app, benchmark_remote
+            from inertia.training.modal_app import app, benchmark_remote, lap_remote
 
             with app.run():
-                rows, missing = benchmark_remote.remote(args.plugin)
+                rows, missing = benchmark_remote.remote(args.plugin, args.policy)
+                laps = (
+                    []
+                    if args.offline_only
+                    else list(lap_remote.starmap((job, args.plugin, args.cutoff) for job in lap_jobs(rows)))
+                )
         else:
-            rows, missing = rank_models(registry(args.plugin), models, ReplayEvaluator(Dataset.open(args.dataset).test))
+            specs = registry(args.plugin)
+            rows, missing = rank_models(
+                specs, models, ReplayEvaluator(Dataset.open(args.dataset).test), policies=args.policy
+            )
+            laps = (
+                []
+                if args.offline_only
+                else [run_registered_lap(job, specs, models, args.cutoff) for job in lap_jobs(rows)]
+            )
         if missing:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
         if not rows:
             parser.error("no trained artifacts to benchmark; run train first")
-        print(render(rows, args.format), end="")
+        if args.lap_details is not None:
+            args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
+        if args.offline_only:
+            print(render(rows, args.format), end="")
+        else:
+            print(render(rank_laps(rows, laps), args.format, score_label="offline_score"), end="")
 
 
 if __name__ == "__main__":
