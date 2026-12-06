@@ -35,6 +35,7 @@ class GaragePPOTest(unittest.TestCase):
             garage_ppo.train_residual((), weights, seed=0)
 
         configs = [call.args[1] for call in race.call_args_list]
+        self.assertEqual({cfg.pit_window for cfg in configs}, {(2, 2)})
         for difficulty in ("easy", "medium"):
             self.assertEqual({cfg.track.casefold() for cfg in configs if cfg.difficulty == difficulty}, TRAIN_TRACKS)
 

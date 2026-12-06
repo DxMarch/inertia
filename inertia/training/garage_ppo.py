@@ -311,7 +311,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             track=track,
             seed=seed + index,
             laps=laps,
-            pit_window=(laps - 1, laps - 1),
+            pit_window=PIT_WINDOW,
             opponents=opponents,
             difficulty=difficulty,
             grid_slot=opponents,

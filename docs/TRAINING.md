@@ -154,7 +154,8 @@ zero-output actor over a white-line camera planner with radar-based following
 distance. PPO learns bounded steering and speed corrections; the planner still
 caps following speed and the existing tyre strategy requests pit stops. The
 curriculum cycles through the public training circuits, first with one easy bot
-over two laps, then three medium bots over three laps. Zandvoort stays held out
+over two laps, then three medium bots over three laps, both with a lap-two pit
+window. Zandvoort stays held out
 of training. The trainer verifies the same simulator tag, writes weights and
 race metrics after each update, and leaves
 the submission entry point unchanged. The local factory stages those weights,
