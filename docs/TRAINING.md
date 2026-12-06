@@ -145,7 +145,26 @@ and speed MAE/RMSE in physical units. Untrained policies are reported separately
 Use repeatable `--policy NAME` to select entrants when a shared registry has
 artifacts whose plug-ins are not available in the current checkout.
 
-Solo laps do not exercise race traffic, tyres or pit strategy, and their
-CPU-rendered camera differs from the official race view. The
-`benchmark.Evaluator` interface can also accept a separate race evaluator
-without changing registry artifacts or plug-ins.
+### Multi-car benchmark
+
+With the [team race simulator](https://github.com/DxMarch/inertia/tree/a4812115e4af9515267e83205a2176c4faf63e86)
+in your checkout, add the optional race leaderboard:
+
+```sh
+mkdir -p data
+uv run --group train python -m inertia.training --backend modal benchmark --format csv \
+  --race-leaderboard data/races.csv --race-details data/races.json > data/solo.csv
+```
+
+The solo table still goes to stdout. Each entrant starts fourth against three
+medium bots for three laps on each public circuit, with seeds 0 and 1. Modal
+runs each artifact/circuit/seed separately. The race table ranks fewest
+disqualifications first, then best average finishing position (P5 for a DNF
+or DSQ in the four-car field), then lowest mean penalty-adjusted finish time.
+Individual results include raw and adjusted time, position, retirement,
+track-limit, wall and contact strikes, and penalty seconds. The fifth strike
+disqualifies a car; car contacts and the third track-limit breach add 5 s each.
+Scoring finishes additionally require a stop and two dry compounds.
+
+The team's NumPy camera differs from the official race view; bot opponents
+and CPU inference timings do not reproduce portal race conditions.
