@@ -37,7 +37,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/inertia/godot
-          key: godot-4.6.3-stable
+          key: godot-4.6.3-stable-2
 
       - name: Install Godot
         run: |

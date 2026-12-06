@@ -1,4 +1,6 @@
+import os
 import shutil
+import sys
 import unittest
 from types import SimpleNamespace
 
@@ -15,7 +17,8 @@ def _godot_available() -> bool:
         binary.find()
     except FileNotFoundError:
         return False
-    return shutil.which("xvfb-run") is not None
+    # macOS and a desktop session have a display; Linux CI runs Godot under xvfb-run.
+    return sys.platform == "darwin" or bool(os.environ.get("DISPLAY")) or shutil.which("xvfb-run") is not None
 
 
 @unittest.skipUnless(_godot_available(), "needs Godot (python -m inertia.sim godot-install) and xvfb")

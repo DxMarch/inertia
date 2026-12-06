@@ -27,8 +27,9 @@ which the official runner also uses.
 
 ## Commands
 
-Godot needs installing once, and runs under `xvfb-run` when there is no display
-(`apt-get install xvfb`). `GODOT_BIN` points at another Godot 4.6.3 binary.
+Godot needs installing once: the Linux build the race server runs, or on macOS
+the signed macOS app bundle. On Linux it runs under `xvfb-run` when there is no
+display (`apt-get install xvfb`). `GODOT_BIN` points at another Godot 4.6.3 binary.
 
 ```sh
 uv run python -m inertia.sim godot-install

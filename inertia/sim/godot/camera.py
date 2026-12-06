@@ -18,6 +18,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -120,7 +121,7 @@ class GodotCamera:
         listener.settimeout(timeout_s)
         port = listener.getsockname()[1]
         command = [str(godot), "--path", str(PROJECT), "--rendering-driver", "opengl3", "--audio-driver", "Dummy"]
-        if not os.environ.get("DISPLAY"):
+        if sys.platform != "darwin" and not os.environ.get("DISPLAY"):
             xvfb = shutil.which("xvfb-run")
             if xvfb is None:
                 raise RuntimeError("Godot needs a display: install xvfb (xvfb-run) or set DISPLAY")
