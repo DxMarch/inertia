@@ -6,7 +6,9 @@ read either way (closing speed) the layer takes the more cautious interpretation
 
 What it does:
   * Follow: for cars in our predicted path ahead, cap the target speed so we keep a time headway
-    and can always brake down to the leader's speed before reaching it (no rear-ending).
+    and can always brake down to the leader's speed before reaching it (no rear-ending). Behind a
+    stopped car (e.g. a retired one) the cap reaches 0 at the standstill gap, and such cars count
+    as in our path within a wider corridor (`traffic_corridor_stopped`).
   * Optional overtake nudge (`overtake_bias` > 0): when we are held up by a car in our path, add a
     small steering bias away from it; the lane-keeping policy pulls back, so the result is a small
     lateral offset. Off by default until it has been validated in races.
@@ -25,7 +27,8 @@ DEFAULTS: dict[str, float] = {
     "traffic_gap_lengths": 0.6,  # standstill gap, in car lengths
     "traffic_brake_mps2": 4.0,  # deceleration we plan with (well under the car's limit)
     "traffic_corridor": 1.6,  # in-path if |lateral offset from our path| < corridor * car width
-    "traffic_min_speed": 0.3,  # never command less than this because of traffic
+    "traffic_corridor_stopped": 2.4,  # wider window for (nearly) stopped cars, e.g. retired ones
+    "traffic_min_speed": 0.0,  # 0: stop behind a stopped car instead of creeping into it
     "overtake_bias": 0.0,  # rad of steering bias away from a blocking car (0 = off)
     "overtake_range_m": 6.0,
 }
@@ -71,10 +74,13 @@ class TrafficLayer:
             # Lateral offset from where our current steering takes us (bicycle model, wheelbase ~0.57 L).
             wheelbase = 0.57 * length
             path_lat = lon * lon * math.tan(steer) / (2 * wheelbase)
-            if abs(lat - path_lat) > cfg["traffic_corridor"] * width and abs(lat) > cfg["traffic_corridor"] * width:
+            closing = _get(reading, "closing_speed_mps")
+            # A car we close on at about our own speed is (nearly) stopped: give it a wider berth.
+            stopped = ego_speed > 0.5 and ego_speed - max(closing, 0.0) < 1.0
+            corridor = cfg["traffic_corridor_stopped" if stopped else "traffic_corridor"] * width
+            if abs(lat - path_lat) > corridor and abs(lat) > corridor:
                 continue
             gap = lon - length  # centre-to-centre minus two half lengths
-            closing = _get(reading, "closing_speed_mps")
             if blocker is None or gap < blocker[0]:
                 blocker = (gap, length, closing, lat - path_lat, width)
         tick = getattr(observation, "tick", None)

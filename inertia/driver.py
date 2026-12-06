@@ -9,8 +9,14 @@ overrides those settings. A non-finite prediction holds the last steering at
 
 The radar traffic layer (`inertia.strategy.traffic`) then caps the speed behind a car in
 our path; its `traffic*` and `overtake*` keys can also be set in `driver_config.json`.
-The rule-based tyre strategy chooses the starting compound and pit stops. Once a
+The rule-based tyre strategy chooses the starting compound and pit stops. With
+`pit_early` (default) we request the mandatory stop as soon as the pit window opens,
+on a compound we haven't used; otherwise `recommend_pit_action` picks the lap. Once a
 stop is requested we keep requesting it until the mandatory stop is served.
+
+With `practice_probe` (default), the first two actions of a practice run encode facts
+about the camera frame instead of driving (see `_probe`), so portal telemetry shows what
+the server renders.
 """
 
 import json
@@ -19,12 +25,18 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from simulation.grand_prix.policy import Action, Observation
 
 from inertia.policy.cnn import LearnedPolicy
 from inertia.strategy.traffic import DEFAULTS as TRAFFIC_DEFAULTS
 from inertia.strategy.traffic import TrafficLayer
-from inertia.strategy.tyre_strategy import choose_starting_tyre, recommend_pit_action
+from inertia.strategy.tyre_strategy import (
+    COMPOUNDS,
+    choose_pit_compound,
+    choose_starting_tyre,
+    recommend_pit_action,
+)
 
 CONFIG_FILE = "driver_config.json"
 MAX_STEER_RAD = 0.4
@@ -34,6 +46,8 @@ DEFAULT_CONFIG: dict[str, float] = {
     "steer_ema": 0.5,  # weight of the new steering value in an EMA
     "steer_rate": 0.25,  # max steering change per step, rad
     "speed_gain": 1.0,  # multiplier on the predicted speed, before grip scaling and the cap
+    "pit_early": 1.0,  # 1: serve the mandatory stop as soon as the pit window opens
+    "practice_probe": 1.0,  # 1: encode camera-frame facts in the first two practice actions
     **TRAFFIC_DEFAULTS,
 }
 
@@ -46,6 +60,7 @@ class Driver:
         self.last_steer = 0.0
         self.track_length_m = 400.0
         self.pit_compound: str | None = None
+        self.calls = 0
 
     def load(self, weights_dir: Path | None) -> None:
         if weights_dir is None:
@@ -66,18 +81,39 @@ class Driver:
         self.traffic = TrafficLayer(self.config)
         self.last_steer = 0.0
         self.pit_compound = None
+        self.calls = 0
 
     def choose_starting_tyre(self, race_info: Mapping[str, Any]) -> str:
         self.track_length_m = float(race_info.get("track_length_m", 400.0))
         return choose_starting_tyre(race_info)
 
     def drive(self, observation: Observation) -> Action:
+        self.calls += 1
+        if self.config["practice_probe"] and self.calls <= 2 and observation.phase == "practice":
+            return self._probe(observation, self.calls)
         steer, speed = self._controls(observation)
         # Traffic last: it may slow below lost_speed (down to traffic_min_speed) to avoid a car.
         steer, speed = self.traffic.apply(steer, speed, observation)
         steer = min(max(steer, -MAX_STEER_RAD), MAX_STEER_RAD)
         pit_request, pit_compound = self._pit(observation)
         return Action(steer, speed, pit_request, pit_compound)
+
+    @staticmethod
+    def _probe(observation: Observation, call: int) -> Action:
+        """Encode frame facts into the logged action (practice only, first two calls, ~0.1 s).
+
+        call 1: target_speed = 2 + height/1000 + width/1e6; steering = mean pixel value / 1e4
+        call 2: target_speed = 2 + fraction of red pixels (R > G+40 and R > B+40; the public
+                sim's kerbs are red); steering = fraction of green pixels (G > R+20 and G > B+20) / 100
+        """
+        frame = np.asarray(observation.frame)
+        height, width = frame.shape[:2]
+        if call == 1:
+            return Action(float(frame.mean()) / 1e4, 2.0 + height / 1000 + width / 1e6)
+        r, g, b = (frame[..., i].astype(np.int16) for i in range(3))
+        red = float(((r > g + 40) & (r > b + 40)).mean())
+        green = float(((g > r + 20) & (g > b + 20)).mean())
+        return Action(green / 100, 2.0 + red)
 
     def _controls(self, observation: Observation) -> tuple[float, float]:
         if self.policy is None:
@@ -104,6 +140,8 @@ class Driver:
         if situation.mandatory_stop_served:
             self.pit_compound = None
             return recommend_pit_action(observation, track_length_m=self.track_length_m)
+        if self.pit_compound is None and self.config["pit_early"] and situation.pit_window_open:
+            self.pit_compound = self._fresh_compound(situation)
         if self.pit_compound is None:
             request, compound = recommend_pit_action(observation, track_length_m=self.track_length_m)
             if request and compound is not None:
@@ -111,3 +149,19 @@ class Driver:
         if self.pit_compound is not None:
             return True, self.pit_compound
         return False, None
+
+    def _fresh_compound(self, situation: Any) -> str:
+        """Best compound for the rest of the race among those we haven't used yet."""
+        current = str(getattr(situation, "tyre_compound", None) or "medium")
+        used = tuple({current, *(getattr(situation, "compounds_used", None) or ())})
+        compound = choose_pit_compound(
+            current_compound=current,
+            compounds_used=used,
+            remaining_laps=max(1, int(situation.total_laps) - int(situation.lap)),
+            track_degradation=float(getattr(situation, "track_degradation", None) or 1.0),
+            total_laps=int(situation.total_laps),
+            track_length_m=self.track_length_m,
+        )
+        if compound == current:  # can't happen with three compounds; stay safe anyway
+            compound = next(c for c in COMPOUNDS if c != current)
+        return compound
