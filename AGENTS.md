@@ -17,11 +17,13 @@ keeping, but never edit it without the team's explicit approval.
   these pins without a reason.
 - `simulation.grand_prix.*` comes from the organizers' public simulator
   (`cognition-grand-prix-sim`, dev group). Run solo laps with
-  `uv run gp-sim lap --track <circuit> --policy . --weights-dir <dir>`. Its camera
-  is 160×120 (not the race's 320×240) and it has no pits, tyres or opponents;
-  portal practice is still the official check. Never create a `simulation/`
-  folder at the repo root.
-- There is no team GPU: run training on Modal.
+  `uv run gp-sim lap --track <circuit> --policy . --weights-dir <dir>`. Its CPU
+  renderer looks different from the race's Godot camera, and it has no pits,
+  tyres or opponents; portal practice is still the official check. Model input
+  is always 160×120: average Godot's 320×240 frames down 2×. Never create a
+  `simulation/` folder at the repo root.
+- There is no team GPU. Train on Modal for now (each member has credits on
+  their own workspace), but keep training code runnable on a local GPU too.
 
 ## Repository layout
 

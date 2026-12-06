@@ -55,7 +55,8 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | --- | --- |
 | [CHALLENGE.md](docs/CHALLENGE.md) | Rounds, rules, pit stops, what we have to work with |
 | [DRIVER.md](docs/DRIVER.md) | How the runner calls our driver: observation, action, time limits |
-| [TRAINING.md](docs/TRAINING.md) | The dataset, its caveats, and training compute |
+| [DATA.md](docs/DATA.md) | Data observations: cameras, resolution, sky crop, label caveats, local laps |
+| [TRAINING.md](docs/TRAINING.md) | The dataset release, shards and split, and training compute (Modal or local GPU) |
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
 
@@ -73,7 +74,9 @@ uv run gp-sim lap --track spa --policy . --entry-point participants.cv_planner:D
 It prints a JSON summary and exits zero only on a valid lap. Differences from
 the competition:
 
-- The camera is 160×120 CPU-rendered, not the 320×240 Godot view.
+- The camera is a CPU renderer with a different look from the competition's
+  Godot camera (see [DATA.md](docs/DATA.md#cameras)). It is 160×120 instead of
+  320×240; we average Godot frames down 2× so the model input is always 160×120.
 - No pit stops, tyres or opponents; solo laps only.
 - Local lap times are not competition results. Portal practice is still the
   official check before each lock.

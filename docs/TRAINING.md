@@ -30,36 +30,29 @@ target speed m/s), `tyre_wear` (NaN when solo), `pit_requests`, `has_traffic`,
 
 ## Caveats
 
-- **Skip `race_overtake` images:** they come from a different renderer than the race camera.
-- **Target speed depends on the teacher**, not the track: caps of 3.2, 5.05, 5.3,
-  5.4 and 6.8 m/s, and `vision_lap` sometimes outputs 0. Steering labels are
-  consistent (±0.4 rad).
-- **The top ~40% of each frame is sky.** Crop it.
-- **Ground colour differs per circuit** (green, olive, orange-brown); hidden
-  circuits may differ again. Augment colours so the model relies on road edges.
-- **Frame history:** only pair rows with the same `episode_ids` and consecutive
-  `ticks`. Race shards are recorded every 2–8 ticks, so they have no true history.
-- **No radar:** the dataset has only `opponents_ahead`, not the 4-slot radar, so
-  radar use must be hand-written.
-- Spielberg's race shards contain no pit requests.
+See [DATA.md](DATA.md) for what we've measured: cameras and resolution, sky
+crop, colours, teacher speed labels, frame history and the missing radar.
 
 ## Compute
 
-There is no team GPU: training runs on Modal. The hackathon credits are on one
-team member's personal Modal workspace, so jobs must run in that workspace.
-Training code lives in `inertia/training/` and must never be imported by
-race-time code. For local training, install PyTorch with `uv sync --group train`.
+There is no team GPU. We train on Modal for now; training code should also run
+locally, so we can switch to a good local GPU if we get one. Training code
+lives in `inertia/training/` and must never be imported by race-time code.
+For local training, install PyTorch with `uv sync --group train`.
 
-Modal setup, once per machine:
+### Modal
+
+Every team member has hackathon credits on their own personal Modal workspace,
+so jobs run in whichever workspace you're logged in to. Setup, once per machine:
 
 ```sh
 uv sync                              # installs the Modal client (dev group)
 uv run modal setup                   # browser login
-uv run modal profile current         # must be the workspace with the credits
+uv run modal profile current         # check it's your workspace with the credits
 ```
 
-Upload the dataset to a Modal Volume once, so jobs don't re-upload 2.4 GB.
-It stays private to the workspace:
+Upload the dataset to a Modal Volume once per workspace, so jobs don't
+re-upload 2.4 GB. It stays private to that workspace:
 
 ```sh
 uv run modal volume create inertia-dataset
@@ -70,7 +63,10 @@ uv run modal volume ls inertia-dataset /gp-dataset
 Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
 How to launch a training job will be documented with the Modal app itself.
 
+## Evaluation
+
 Evaluate offline on Zandvoort, then drive local laps with the public simulator
-(see the [README](../README.md#local-simulator)). Its camera is 160×120, not the
-competition's 320×240 Godot view, so a model trained only on Godot frames may
-behave differently there.
+(see the [README](../README.md#local-simulator)). Model input is always 160×120
+(Godot frames averaged down 2×), but the local renderer draws the track
+differently, so a model trained only on Godot frames may behave differently there
+(see [DATA.md](DATA.md#cameras)).

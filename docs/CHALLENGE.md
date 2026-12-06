@@ -56,5 +56,6 @@ and its race runs live during the last pitch slot.
   simulator (different camera, no pits or opponents; see the
   [README](../README.md#local-simulator)), and portal practice as the official check.
   The full simulator stays private because it contains the hidden tracks.
-- **Compute:** no team GPU; train on Modal. Official runs get an H100, though the
+- **Compute:** no team GPU; each member has Modal credits, and we may train
+  locally if we get a good GPU. Official runs get an H100, though the
   template's drivers run NumPy on CPU (see [DRIVER.md](DRIVER.md)).
