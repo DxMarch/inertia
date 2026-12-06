@@ -19,6 +19,15 @@ class PlannerTest(unittest.TestCase):
         action = Driver(replace(PlannerParams(), max_speed=3.0)).drive(self.observation)
         self.assertEqual(action.target_speed_mps, 3.0)
 
+    def test_plans_from_pooled_godot_frame(self) -> None:
+        frame = np.zeros((240, 320, 3), dtype=np.uint8)
+        frame[1, 1] = (16, 24, 32)
+        with patch("inertia.perception.cv_planner._centerline", return_value=(np.array([]), np.array([]))) as center:
+            Driver().drive(replace(self.observation, frame=frame))
+        pooled, _ = center.call_args.args
+        self.assertEqual(pooled.shape, (120, 160, 3))
+        np.testing.assert_array_equal(pooled[0, 0], [4, 6, 8])
+
     def test_custom_steer_clamp_and_terminal_speed_limit_action(self) -> None:
         params = replace(PlannerParams(), steer_clamp=0.07, terminal_speed=1.25)
         with patch("inertia.perception.cv_planner._centerline", return_value=(np.array([1.0]), np.array([0.75]))):

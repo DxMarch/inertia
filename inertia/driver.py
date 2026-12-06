@@ -11,13 +11,14 @@ from typing import Any
 
 from simulation.grand_prix.policy import Action, Observation
 
+from inertia.perception.cv_planner import DEFAULT_PARAMS, PlannerParams
 from inertia.perception.cv_planner import Driver as Planner
 from inertia.strategy.tyre_strategy import choose_starting_tyre, recommend_pit_action
 
 
 class Driver:
-    def __init__(self) -> None:
-        self.planner = Planner()
+    def __init__(self, planner_params: PlannerParams = DEFAULT_PARAMS) -> None:
+        self.planner = Planner(planner_params)
         self.track_length_m = 400.0
         self.pit_compound: str | None = None
 

@@ -77,7 +77,14 @@ class Driver(LearnedDriver):
         self._matched_at = -math.inf
 
     def _adjust_speed(
-        self, observation: Observation, steer: float, curvature: float, grip: float, live_speed: float
+        self,
+        observation: Observation,
+        steer: float,
+        curvature: float,
+        grip: float,
+        live_speed: float,
+        *,
+        recovering: bool,
     ) -> float:
         previous = self._previous
         if previous is None or observation.tick <= previous.tick or observation.phase != previous.phase:
@@ -118,6 +125,7 @@ class Driver(LearnedDriver):
         if (
             not math.isfinite(curvature)
             or observation.speed_mps < 0
+            or recovering
             or recovery
             or situation.pit_requested
             or situation.pit_status not in ("not_required", "complete")

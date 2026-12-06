@@ -147,3 +147,27 @@ class FactoryTest(unittest.TestCase):
         self.assertCountEqual([row.policy for row in rows], [*presets, "mean", "speed-linear"])
         for row in rows:
             self.assertEqual(row.evaluation.metrics["frames"], 4)
+
+    def test_benchmark_accepts_all_policy_plugins_in_one_registry(self):
+        specs = registry(
+            [
+                "inertia.training.cv_planner_policy",
+                "inertia.training.e2e_factory",
+                "inertia.training.learned_plugin",
+                "inertia.training.lap_memory_plugin",
+            ]
+        )
+        self.assertCountEqual(
+            specs,
+            [
+                "mean",
+                "speed-linear",
+                "cv-planner-untuned",
+                "cv-planner-tuned",
+                "e2e-imitation",
+                "learned-perception",
+                "lap-memory",
+            ],
+        )
+        for spec in specs.values():
+            self.assertTrue(callable(spec.driver().drive))

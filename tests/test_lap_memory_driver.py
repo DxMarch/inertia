@@ -97,3 +97,17 @@ class LapMemoryDriverTest(unittest.TestCase):
         self.assertEqual(memory.drive(snapshot), learned.drive(snapshot))
         without_lap = replace(observation(121, 2), situation=None)
         self.assertEqual(memory.drive(without_lap), learned.drive(without_lap))
+
+    @patch("inertia.learned_driver.Perception")
+    def test_does_not_accelerate_through_learned_edge_recovery(self, model):
+        model.return_value.predict.return_value = (0.0, 0.0)
+        memory, learned = Driver(), LearnedDriver()
+        memory.load(Path("weights"))
+        learned.load(Path("weights"))
+        for tick in range(160):
+            memory.drive(observation(tick, 1))
+        second_lap = observation(160, 2)
+        self.assertGreater(memory.drive(second_lap).target_speed_mps, learned.drive(second_lap).target_speed_mps)
+        with patch("inertia.learned_driver._edge_recovery", return_value=(0.05, 5.5)):
+            recovering = observation(161, 2)
+            self.assertEqual(memory.drive(recovering), learned.drive(recovering))

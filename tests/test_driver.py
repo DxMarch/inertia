@@ -1,9 +1,18 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from simulation.grand_prix.policy import Action, CarState, Observation, RaceSituation
 
+from driver import Drive
 from inertia.driver import Driver
+from inertia.lap_memory_driver import Driver as LapMemoryDriver
+from inertia.learned_driver import Driver as LearnedDriver
+from inertia.perception.cv_planner import DEFAULT_PARAMS, PlannerParams
+from inertia.perception.e2e_imitation import Driver as ImitationDriver
+from inertia.perception.learned import CHECKPOINT
 
 
 def race_observation(*, lap: int, wear: float, stop_served: bool, compound: str = "medium") -> Observation:
@@ -27,6 +36,51 @@ def race_observation(*, lap: int, wear: float, stop_served: bool, compound: str 
     )
     frame = np.full((240, 320, 3), 90, dtype=np.uint8)
     return Observation(frame, 4.0, 100, "race", wear, situation=situation, car_state=CarState(0.0, wear, 0, compound))
+
+
+class OfficialDriveTest(unittest.TestCase):
+    def test_defaults_to_tuned_planner_without_weights_and_keeps_pit_logic(self):
+        driver = Drive()
+        driver.load(None)
+        self.assertEqual(driver._policy.planner.params, DEFAULT_PARAMS)
+        baseline = Driver()
+        race_info = {"track_length_m": 500.0, "total_laps": 10}
+        self.assertEqual(driver.choose_starting_tyre(race_info), baseline.choose_starting_tyre(race_info))
+        self.assertEqual(driver._policy.track_length_m, 500.0)
+        self.assertTrue(driver.drive(race_observation(lap=9, wear=0.3, stop_served=False)).pit_request)
+
+    def test_staged_policy_can_override_the_learned_default(self):
+        driver = Drive()
+        with tempfile.TemporaryDirectory() as root:
+            weights = Path(root)
+            (weights / CHECKPOINT).touch()
+            with patch("inertia.learned_driver.Perception") as perception:
+                driver.load(weights)
+                self.assertIs(type(driver._policy), LearnedDriver)
+                perception.assert_called_once_with(weights)
+
+            selector = weights / "policy.txt"
+            selector.write_text("cv-planner-untuned\n")
+            driver.load(weights)
+            self.assertEqual(driver._policy.planner.params, PlannerParams())
+            selector.write_text("cv-planner-tuned")
+            driver.load(weights)
+            self.assertEqual(driver._policy.planner.params, DEFAULT_PARAMS)
+
+            for name, policy in (("e2e-imitation", ImitationDriver), ("lap-memory", LapMemoryDriver)):
+                with self.subTest(policy=name), patch.object(policy, "load") as load:
+                    selector.write_text(name)
+                    driver.load(weights)
+                    self.assertIs(type(driver._policy), policy)
+                    load.assert_called_once_with(weights)
+
+            selector.write_text("learned-perception")
+            with patch("inertia.learned_driver.Perception"):
+                driver.load(weights)
+            self.assertIs(type(driver._policy), LearnedDriver)
+            selector.write_text("unknown")
+            with self.assertRaisesRegex(ValueError, "unknown policy in policy.txt"):
+                driver.load(weights)
 
 
 class DriverTest(unittest.TestCase):

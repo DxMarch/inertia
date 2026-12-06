@@ -24,9 +24,10 @@ uv run --group train python -m inertia.training.learned_perception \
   --dataset data/gp-dataset --output weights/learned-perception
 ```
 
-The alternate entry point is `inertia.learned_driver:Driver`. It requires the
-exported TorchScript checkpoint and runs inference on the CPU, leaving the
-stock `driver:Drive` unchanged. Its speed limit scales as the square root of
+The local entry point is `inertia.learned_driver:Driver`. It requires the
+exported TorchScript checkpoint and runs inference on the CPU. For official
+submissions, see [policy selection](DRIVER.md#select-a-policy).
+Its speed limit scales as the square root of
 grip over curvature, also accounting for the requested steering angle.
 It reduces commanded speed further when entering a bend too fast. If the
 camera's near-road center is substantially offset and agrees with the direction
@@ -113,7 +114,7 @@ recent curvature match can correct local drift. Ambiguous matches do not
 reset confidence, and the driver falls back to live speed when confidence
 expires or the car is pitting or recovering.
 
-Register it with the model factory using
+`lap-memory` is opt-in for official submissions. Register it with the model factory using
 `--plugin inertia.training.lap_memory_plugin`. The factory's one-lap
 benchmark cannot distinguish it from learned perception with the same
 weights. To compare lap two, run continuous two-lap stints with both policies

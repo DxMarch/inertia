@@ -45,6 +45,16 @@ DEFAULT_PARAMS = PlannerParams(
 )
 
 
+def pool_frame(frame: np.ndarray) -> np.ndarray:
+    """Keep CPU-rendered frames intact and average Godot RGB over 2×2 blocks."""
+    if frame.shape == (120, 160, 3):
+        return frame
+    if frame.shape != (240, 320, 3):
+        raise ValueError(f"unsupported camera shape: {frame.shape}")
+    pooled = frame.reshape(120, 2, 160, 2, 3).mean(axis=(1, 3), dtype=np.float32)
+    return np.asarray(np.rint(pooled), dtype=np.uint8)
+
+
 @lru_cache(maxsize=4)
 def _ground_pixels(
     height: int, width: int, hfov_deg=100, pitch_deg=8, camera_height=0.20, camera_forward=0.0
@@ -123,7 +133,10 @@ class Driver:
         self.params = params
 
     def drive(self, observation: Observation) -> Action:
-        x, y = _centerline(observation.frame, self.camera_calibration)
+        frame = observation.frame
+        if frame.shape == (240, 320, 3):
+            frame = pool_frame(frame)
+        x, y = _centerline(frame, self.camera_calibration)
         if not len(x):
             return Action(0.0, 0.0)
         params = self.params

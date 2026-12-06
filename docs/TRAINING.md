@@ -115,6 +115,24 @@ no-argument constructor with `load(weights_dir)` and `drive(observation)`, as
 in the [runner contract](DRIVER.md). Keep its code outside `inertia/training/`
 and keep the training adapter out of race-time imports.
 
+### Compare the combined policies
+
+Once their artifacts are published to the same registry, load all four plug-ins
+in one benchmark. This includes both classical presets, imitation, learned
+perception and lap memory alongside the factory's two reference policies.
+
+```sh
+uv run --group train python -m inertia.training \
+  --plugin inertia.training.cv_planner_policy \
+  --plugin inertia.training.e2e_factory \
+  --plugin inertia.training.learned_plugin \
+  --plugin inertia.training.lap_memory_plugin \
+  benchmark --format csv --lap-details data/solo-laps.json
+```
+
+The single-lap leaderboard cannot measure the effect of lap memory; see the
+[two-lap comparison](LEARNED_PERCEPTION.md#lap-memory-policy) for that.
+
 ## Evaluation
 
 Evaluate offline on Zandvoort, then drive local laps with the public simulator

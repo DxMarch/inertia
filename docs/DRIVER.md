@@ -5,15 +5,33 @@ How the official runner calls our driver. Source: the template's
 
 ## Lifecycle
 
-1. The runner imports `Drive` from `driver.py` at the repo root. Our `Drive` is
-   `inertia.driver.Driver`: currently the camera-only `cv_planner` plus rule-based
-   tyre and pit strategy, needing no weights.
+1. The runner imports `Drive` from `driver.py` at the repo root. It selects
+   a driving policy but keeps the same tyre and mandatory-pit strategy for all.
 2. It constructs `Drive()` with no arguments and calls `load(weights_dir)` once,
    with the staged Hugging Face tree (or `None`).
 3. Before a race it may call `choose_starting_tyre(race_info) -> "soft" | "medium" | "hard"`.
 4. Every control tick it calls `drive(observation)`, which must return a
    `simulation.grand_prix.policy.Action`. A look-alike class is rejected, so
    race-time code imports `Action` from `simulation`, which the official servers provide.
+
+## Select a policy
+
+Put a UTF-8 `policy.txt` in the root of the staged weights tree, containing
+one of these names. No environment variable or entry-point override is needed.
+
+| Policy | Required checkpoint in the weights root |
+| --- | --- |
+| `cv-planner-tuned` | None |
+| `cv-planner-untuned` | None |
+| `learned-perception` | `learned-perception.pt` |
+| `lap-memory` | `learned-perception.pt` |
+| `e2e-imitation` | `e2e-imitation.pt` |
+
+Without `policy.txt`, `Drive` uses learned perception if its checkpoint is
+staged, otherwise the tuned classical planner. Learned perception led the
+documented solo leaderboard; the tuned classical planner is the weightless
+default. Lap memory and imitation are opt-in. An unknown name or an explicitly
+selected model with a missing checkpoint fails at load.
 
 ## Limits
 

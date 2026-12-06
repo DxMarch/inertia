@@ -79,7 +79,9 @@ uv run --group train gp-sim lap --track spielberg --policy . \
   --entry-point inertia.perception.e2e_imitation:Drive --weights-dir <weights-dir>
 ```
 
-Only stage `e2e-imitation.pt` for inference; `metrics.json` is experiment output.
+For the official `driver:Drive`, stage `e2e-imitation.pt` and set
+[`policy.txt`](DRIVER.md#select-a-policy) to `e2e-imitation`.
+`metrics.json` is experiment output, not needed for inference.
 
 With the [model factory](https://github.com/DxMarch/inertia/pull/14), add
 `--plugin inertia.training.e2e_factory` to the train and benchmark commands:
