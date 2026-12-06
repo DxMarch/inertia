@@ -13,6 +13,7 @@ from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import registry
+from inertia.training.race_benchmark import race_jobs, rank_races, run_registered_race
 from inertia.training.solo import lap_jobs, rank_laps, run_registered_lap
 
 
@@ -37,8 +38,10 @@ def main(argv: list[str] | None = None) -> None:
     benchmark = commands.add_parser("benchmark")
     benchmark.add_argument("--format", choices=("markdown", "csv"), default="markdown")
     benchmark.add_argument("--policy", action="append", help="rank only this policy's artifacts; repeatable")
-    benchmark.add_argument("--offline-only", action="store_true", help="skip the public simulator")
-    benchmark.add_argument("--cutoff", type=positive_seconds, default=130.0, help="simulated seconds per solo lap")
+    mode = benchmark.add_mutually_exclusive_group()
+    mode.add_argument("--offline-only", action="store_true", help="skip simulator evaluation")
+    mode.add_argument("--race", action="store_true", help="run three-lap races against three medium opponents")
+    benchmark.add_argument("--cutoff", type=positive_seconds, help="simulated seconds per solo lap or race")
     benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
     args = parser.parse_args(argv)
     models = ModelRegistry(args.registry)
@@ -77,25 +80,32 @@ def main(argv: list[str] | None = None) -> None:
     else:
         if args.offline_only and args.lap_details is not None:
             parser.error("--lap-details requires closed-loop benchmarking")
+        cutoff = args.cutoff if args.cutoff is not None else 240.0 if args.race else 130.0
         if args.backend == "modal":
-            from inertia.training.modal_app import app, benchmark_remote, lap_remote
+            from inertia.training.modal_app import app, benchmark_remote, lap_remote, race_remote
 
             with app.run():
                 rows, missing = benchmark_remote.remote(args.plugin, args.policy)
+                races = (
+                    list(race_remote.starmap((job, args.plugin, cutoff) for job in race_jobs(rows)))
+                    if args.race
+                    else []
+                )
                 laps = (
-                    []
-                    if args.offline_only
-                    else list(lap_remote.starmap((job, args.plugin, args.cutoff) for job in lap_jobs(rows)))
+                    list(lap_remote.starmap((job, args.plugin, cutoff) for job in lap_jobs(rows)))
+                    if not args.offline_only and not args.race
+                    else []
                 )
         else:
             specs = registry(args.plugin)
             rows, missing = rank_models(
                 specs, models, ReplayEvaluator(Dataset.open(args.dataset).test), policies=args.policy
             )
+            races = [run_registered_race(job, specs, models, cutoff) for job in race_jobs(rows)] if args.race else []
             laps = (
-                []
-                if args.offline_only
-                else [run_registered_lap(job, specs, models, args.cutoff) for job in lap_jobs(rows)]
+                [run_registered_lap(job, specs, models, cutoff) for job in lap_jobs(rows)]
+                if not args.offline_only and not args.race
+                else []
             )
         if missing:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
@@ -104,10 +114,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.offline_only:
             print(render(rows, args.format), end="")
         else:
-            print(render(rank_laps(rows, laps), args.format, score_label="offline_score"), end="", flush=True)
+            ranked = rank_races(rows, races) if args.race else rank_laps(rows, laps)
+            print(render(ranked, args.format, score_label="offline_score"), end="", flush=True)
         if args.lap_details is not None:
             args.lap_details.parent.mkdir(parents=True, exist_ok=True)
-            args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
+            details = [asdict(race) for race in races] if args.race else [asdict(lap) for lap in laps]
+            args.lap_details.write_text(json.dumps(details, indent=2) + "\n")
 
 
 if __name__ == "__main__":

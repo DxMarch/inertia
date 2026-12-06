@@ -17,7 +17,7 @@ class GaragePPOTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "race.py").write_text("changed")
-            with self.assertRaisesRegex(RuntimeError, "rl-sim-2026-12-06"):
+            with self.assertRaisesRegex(RuntimeError, "rl-sim-multicar-2026-12-06"):
                 verify_simulator(root)
 
     def test_camera_pooling_and_gae(self):
@@ -40,8 +40,11 @@ class GaragePPOTest(unittest.TestCase):
         torch.manual_seed(0)
         model = ActorCritic()
         device = torch.device("cpu")
-        episode = Episode()
-        result = run_race(Collector(model, device, episode), RaceConfig(cutoff_s=0.2), on_tick=episode.on_tick)
+        episode = Episode(3)
+        config = RaceConfig(cutoff_s=0.2, opponents=3, grid_slot=3, start_light_count=0)
+        result = run_race(Collector(model, device, episode), config, on_tick=episode.on_tick)
+        self.assertEqual(result["cars"], 4)
+        self.assertTrue(any(radar.any() for radar in episode.traffic))
         episode.finish(result)
         self.assertEqual(len(episode.rewards), 4)
         self.assertEqual(len(episode.rewards), len(episode.values))
@@ -52,7 +55,7 @@ class GaragePPOTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             weights = Path(folder)
             torch.save(model.state_dict(), weights / "actor.pt")
-            spec = registry(["inertia.training.garage_ppo"])["garage-ppo"]
+            spec = registry(["inertia.training.garage_ppo"])["garage-multicar-ppo"]
             driver = spec.driver()
             self.assertIsInstance(driver, Driver)
             driver.load(weights)
@@ -61,3 +64,17 @@ class GaragePPOTest(unittest.TestCase):
             self.assertLessEqual(abs(action.steering_rad), 0.4)
             self.assertGreaterEqual(action.target_speed_mps, 0)
             self.assertLessEqual(action.target_speed_mps, 8)
+
+    def test_contact_penalty_and_fifth_strike_affect_reward(self):
+        from inertia.racesim.race import Car
+        from inertia.training.garage_ppo import Episode
+
+        car = Car(index=0, colour=(0, 0, 0), compound="medium")
+        episode = Episode(0)
+        episode.on_tick(0, [car], np.zeros((1, 3)))
+        car.strikes, car.contact_strikes, car.penalty_s = 1, 1, 5
+        episode.on_tick(1, [car], np.zeros((1, 3)))
+        self.assertAlmostEqual(episode.rewards[-1], -11.08)
+        car.strikes, car.contact_strikes, car.penalty_s, car.retired = 5, 5, 25, "black_flag"
+        episode.finish({"scores": False})
+        self.assertAlmostEqual(episode.rewards[-1], -62.08)

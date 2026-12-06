@@ -118,17 +118,19 @@ and keep the training adapter out of race-time imports.
 ### Garage imitation and PPO
 
 Install the train group (`uv sync --group train`). The plug-in exposes
-`garage-bc` (behaviour cloning alone) and `garage-ppo` (the same warm start,
+`garage-multicar-bc` (behaviour cloning alone) and `garage-multicar-ppo` (the same warm start,
 followed by PPO). Both use camera and speed, retain the existing rule-based
 starting tyres and pit requests, and leave the default submission driver
-unchanged. The actor pools camera pixels spatially; steering and speed are
+unchanged. The actor pools camera pixels spatially and PPO learns from live
+opponent radar (not available in the garage data). Steering and speed are
 bounded to ±0.4 rad and 0–8 m/s.
 
 ```sh
-uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-bc --gpu T4
-uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-ppo --gpu T4
-uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo benchmark \
-    --policy mean --policy speed-linear --policy garage-bc --policy garage-ppo --lap-details data/garage-laps.json
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-multicar-bc --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-multicar-ppo --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo benchmark --race \
+    --policy mean --policy speed-linear --policy garage-multicar-bc --policy garage-multicar-ppo \
+    --lap-details data/garage-races.json
 ```
 
 For a local run, drop `--backend modal` and `--gpu T4`; the trainer uses CUDA
@@ -136,15 +138,14 @@ when available and reads from the local garage dataset. Modal saves the actor
 and rollout metadata to the versioned model registry, not to Git.
 
 PPO verifies the race simulator source/assets against
-[`rl-sim-2026-12-06`](https://github.com/DxMarch/inertia/tree/rl-sim-2026-12-06)
-(`659db1357c78d50940c1cf9cad11d4ba2098f335`) before training. It runs eight
+[`rl-sim-multicar-2026-12-06`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06)
+(`a4812115e4af9515267e83205a2176c4faf63e86`) before training. It runs four
 updates on six circuits (Zandvoort remains held out), using the NumPy renderer
-and three-lap races with a lap-two pit window. Reward favors progress per tick,
-penalizes time, off-track driving, strikes and sporting time penalties, and
-rewards scoring a finish. The actor is not credited for server-controlled
-pit-lane steps. The artifact's `training.json` records the simulator pin and
-each race result. The factory's solo benchmark uses a different renderer and
-does not validate pit execution or readiness for the official simulator.
+in three-lap races against three medium bots with a lap-two pit window.
+Reward favors progress per tick, penalizes time, off-track driving, strikes,
+sporting time penalties and fifth-strike disqualification, and rewards scoring
+a finish. The actor is not credited for server-controlled pit-lane steps.
+The artifact's `training.json` records the simulator pin and each race result.
 
 ## Evaluation
 
@@ -177,6 +178,11 @@ Use repeatable `--policy NAME` to select entrants when a shared registry has
 artifacts whose plug-ins are not available in the current checkout.
 
 Solo laps do not exercise race traffic, tyres or pit strategy, and their
-CPU-rendered camera differs from the official race view. The
-`benchmark.Evaluator` interface can also accept a separate race evaluator
-without changing registry artifacts or plug-ins.
+CPU-rendered camera differs from the official race view. Use `benchmark --race`
+for three-lap NumPy races with three medium bots, starting at the back, on the
+same four circuits. The race board prioritizes scoring finishes (which require
+a stop and two dry compounds), then total adjusted time for a perfect result;
+otherwise it compares finishes, progress, disqualifications and strikes before
+offline error. It reports combined contact/wall strikes as supplied by the
+tagged simulator. Local race results still do not validate official Godot
+practice or race readiness.

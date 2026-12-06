@@ -10,6 +10,7 @@ from torch import Tensor, nn
 from inertia.driver import Driver as RaceDriver
 
 FEATURE_SHAPE = (30, 40, 3)
+TRAFFIC_FEATURES = 20
 
 
 def camera_features(frame: np.ndarray) -> np.ndarray:
@@ -27,6 +28,20 @@ def controls(latent: Tensor) -> Tensor:
     return torch.stack((0.4 * steer.tanh(), 4 * (1 + speed.tanh())), dim=-1)
 
 
+def traffic_features(observation: Observation) -> np.ndarray:
+    features = np.zeros((4, 5), dtype=np.float32)
+    for i, car in enumerate(observation.opponents[:4]):
+        if car.valid:
+            features[i] = (
+                1.0,
+                car.longitudinal_m / 20,
+                car.lateral_m / 6,
+                car.closing_speed_mps / 8,
+                car.relative_heading_rad / np.pi,
+            )
+    return np.clip(features, -1, 1).reshape(TRAFFIC_FEATURES)
+
+
 class ActorCritic(nn.Module):
     def __init__(self) -> None:
         super().__init__()
@@ -34,10 +49,14 @@ class ActorCritic(nn.Module):
         self.actor = nn.Linear(64, 2)
         self.critic = nn.Linear(64, 1)
         self.log_std = nn.Parameter(torch.tensor([-2.1, -2.3]))
+        self.traffic = nn.Linear(TRAFFIC_FEATURES, 64, bias=False)
+        nn.init.zeros_(self.traffic.weight)
 
-    def forward(self, frames: Tensor, speeds: Tensor) -> tuple[Tensor, Tensor]:
+    def forward(self, frames: Tensor, speeds: Tensor, traffic: Tensor | None = None) -> tuple[Tensor, Tensor]:
         inputs = torch.cat((frames.flatten(1).float() / 127.5 - 1, speeds.reshape(-1, 1) / 8), dim=1)
         hidden = self.body(inputs)
+        if traffic is not None:
+            hidden = hidden + self.traffic(traffic)
         return self.actor(hidden), self.critic(hidden).squeeze(-1)
 
     def std(self) -> Tensor:
@@ -56,7 +75,8 @@ class Driver(RaceDriver):
     @torch.inference_mode()
     def drive(self, observation: Observation) -> Action:
         image = torch.from_numpy(camera_features(observation.frame))[None]
-        mean, _ = self.model(image, torch.tensor([observation.speed_mps]))
+        traffic = torch.from_numpy(traffic_features(observation))[None]
+        mean, _ = self.model(image, torch.tensor([observation.speed_mps]), traffic)
         steering, speed = controls(mean)[0].tolist()
         request, compound = self._pit(observation)
         return Action(steering, speed, request, compound)

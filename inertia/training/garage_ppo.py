@@ -12,21 +12,23 @@ from simulation.grand_prix.policy import Action, Observation
 from torch import Tensor
 from torch.distributions import Normal
 
-from inertia.perception.garage_policy import ActorCritic, Driver, camera_features, controls
+from inertia.perception.garage_policy import ActorCritic, Driver, camera_features, controls, traffic_features
 from inertia.racesim.pit import SERVER_PHASES
 from inertia.racesim.race import Car, RaceConfig, run_race
 from inertia.training.dataset import TRAIN_TRACKS, Shard
 from inertia.training.policies import PolicySpec
 
-SIM_TAG = "rl-sim-2026-12-06"
-SIM_COMMIT = "659db1357c78d50940c1cf9cad11d4ba2098f335"
-SIM_DIGEST = "ca9ce65e150b38d442a2115ff886f25eda7b705ef13317d7f7e980d9d3df3922"
+SIM_TAG = "rl-sim-multicar-2026-12-06"
+SIM_COMMIT = "a4812115e4af9515267e83205a2176c4faf63e86"
+SIM_DIGEST = "0a00a0c235f4c7cafa279c2da7b7b157d8b30654967cc85bb949f117c04b4f3b"
 SIM_ROOT = Path(__file__).resolve().parents[1] / "racesim"
 BC_EPOCHS = 5
-PPO_UPDATES = 8
-ROLLOUT_TICKS = 1536
+PPO_UPDATES = 4
+ROLLOUT_TICKS = 1024
 RACE_LAPS = 3
 PIT_WINDOW = (2, 2)
+OPPONENTS = 3
+DIFFICULTY = "medium"
 TRACKS = tuple(sorted(TRAIN_TRACKS)) + ("BrandsHatch", "Budapest", "Monza")
 
 
@@ -91,8 +93,10 @@ def advantages(rewards: np.ndarray, values: np.ndarray, gamma: float = 0.99, lam
 
 @dataclass
 class Episode:
+    grid_slot: int
     images: list[np.ndarray] = field(default_factory=list)
     speeds: list[float] = field(default_factory=list)
+    traffic: list[np.ndarray] = field(default_factory=list)
     latent: list[list[float]] = field(default_factory=list)
     values: list[float] = field(default_factory=list)
     log_probs: list[float] = field(default_factory=list)
@@ -100,20 +104,32 @@ class Episode:
     rewards: list[float] = field(default_factory=list)
     travelled: float = 0.0
     strikes: int = 0
+    penalty_s: float = 0.0
     car: Car | None = None
 
-    def on_tick(self, tick: int, car: Car, pose: np.ndarray) -> None:
+    def on_tick(self, tick: int, cars: list[Car], poses: np.ndarray) -> None:
+        car = cars[self.grid_slot]
+        if car.retired is not None or car.finished_at is not None:
+            return
         if tick:
             self.rewards.append(self.reward(car))
         self.car = car
-        self.travelled, self.strikes = car.travelled, car.strikes
+        self.travelled, self.strikes, self.penalty_s = car.travelled, car.strikes, car.penalty_s
 
     def reward(self, car: Car) -> float:
-        return car.travelled - self.travelled - 0.08 - 0.3 * car.off_track - 6 * (car.strikes - self.strikes)
+        return (
+            car.travelled
+            - self.travelled
+            - 0.08
+            - 0.3 * car.off_track
+            - 6 * (car.strikes - self.strikes)
+            - (car.penalty_s - self.penalty_s)
+        )
 
     def finish(self, result: dict[str, Any]) -> None:
         assert self.car is not None
-        self.rewards.append(self.reward(self.car) - float(result["penalty_s"]) + (12 if result["scores"] else -6))
+        outcome = 12 if result["scores"] else -6
+        self.rewards.append(self.reward(self.car) + outcome - 12 * (self.car.retired == "black_flag"))
 
 
 class Collector(Driver):
@@ -124,9 +140,11 @@ class Collector(Driver):
     @torch.no_grad()
     def drive(self, observation: Observation) -> Action:
         image = camera_features(observation.frame)
+        traffic = traffic_features(observation)
         mean, value = self.model(
             torch.as_tensor(image, device=self.device)[None],
             torch.tensor([observation.speed_mps], device=self.device),
+            torch.as_tensor(traffic, device=self.device)[None],
         )
         dist = Normal(mean, self.model.std())
         latent = dist.sample()
@@ -134,6 +152,7 @@ class Collector(Driver):
         packed = torch.cat((latent[0], controls(latent)[0], value, log_prob)).tolist()
         self.episode.images.append(image)
         self.episode.speeds.append(observation.speed_mps)
+        self.episode.traffic.append(traffic)
         self.episode.latent.append(packed[:2])
         self.episode.values.append(packed[4])
         self.episode.log_probs.append(packed[5])
@@ -151,6 +170,7 @@ def ppo_update(
 
     images = batch("images", torch.uint8)
     speeds = batch("speeds", torch.float32)
+    traffic = batch("traffic", torch.float32)
     latent = batch("latent", torch.float32)
     log_probs = batch("log_probs", torch.float32)
     mask = batch("controlled", torch.bool)
@@ -163,7 +183,7 @@ def ppo_update(
     adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
     for _ in range(4):
         for indices in torch.randperm(len(adv), device=device).split(256):
-            mean, value = model(images[indices], speeds[indices])
+            mean, value = model(images[indices], speeds[indices], traffic[indices])
             dist = Normal(mean, model.std())
             ratio = (dist.log_prob(latent[indices]).sum(-1) - log_probs[indices]).exp()
             surrogate = torch.minimum(ratio * adv[indices], ratio.clamp(0.8, 1.2) * adv[indices])
@@ -202,13 +222,26 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
                 pit_window=PIT_WINDOW,
                 renderer="numpy",
                 cutoff_s=240.0,
+                opponents=OPPONENTS,
+                difficulty=DIFFICULTY,
+                grid_slot=index % (OPPONENTS + 1),
+                max_strikes=5,
+                start_light_count=0,
             )
-            ep = Episode()
+            ep = Episode(config.grid_slot)
             result = run_race(Collector(model, device, ep), config, on_tick=ep.on_tick)
             ep.finish(result)
             episodes.append(ep)
             ticks += len(ep.values)
-            races.append({**result, "seed": config.seed, "ticks": len(ep.values), "reward": sum(ep.rewards)})
+            races.append(
+                {
+                    **result,
+                    "seed": config.seed,
+                    "grid_slot": config.grid_slot,
+                    "ticks": len(ep.values),
+                    "reward": sum(ep.rewards),
+                }
+            )
         ppo_update(model, optimizer, episodes, device)
         print(
             f"PPO {update + 1}/{PPO_UPDATES}: {ticks} ticks, {len(episodes)} races, "
@@ -223,6 +256,9 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
                 "simulator_commit": SIM_COMMIT,
                 "simulator_tree_sha256": SIM_DIGEST,
                 "renderer": "numpy",
+                "opponents": OPPONENTS,
+                "difficulty": DIFFICULTY,
+                "max_strikes": 5,
                 "pit_window": PIT_WINDOW,
                 "device": str(device),
                 "updates": PPO_UPDATES,
@@ -235,6 +271,6 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
 
 
 POLICIES = (
-    PolicySpec("garage-bc", Driver, train_bc),
-    PolicySpec("garage-ppo", Driver, train_ppo),
+    PolicySpec("garage-multicar-bc", Driver, train_bc),
+    PolicySpec("garage-multicar-ppo", Driver, train_ppo),
 )
