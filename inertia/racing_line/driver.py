@@ -154,7 +154,11 @@ class Driver(Baseline):
         self._offset = float(np.clip(self._offset + 0.12 * _SEARCH[best], -9.0, 9.0))
         index = indices[best]
         lead = 0.35 + 0.09 * speed
-        target = (index + max(1, round(lead / track.step))) % len(track.line)
+        lead_steps = max(1, round(lead / track.step))
+        ahead = (index + np.arange(1, lead_steps + 1)) % len(track.line)
+        if not np.all(track.observed[ahead]):
+            return None
+        target = ahead[-1]
         delta = track.line[target] - track.centre[index]
         forward = float(delta @ track.tangent[index])
         tangent = track.tangent[index]

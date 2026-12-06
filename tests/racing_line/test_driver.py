@@ -12,6 +12,17 @@ from tests.racing_line.test_track import circle
 
 
 class RacingLineTest(unittest.TestCase):
+    def test_falls_back_when_lookahead_leaves_measured_edges(self):
+        driver = Driver()
+        track = build_track(*circle())
+        assert track is not None
+        driver.track = track
+        road = Corridor(np.array([-1.1, 0.0, 0.0]), np.array([1.1, 0.0, 0.0]), 1.0, 3.5)
+        camera = Action(0.0, 7.0)
+        self.assertIsNotNone(driver._follow(road, 0.0, 0.0, 1 / 12, 4.0, 1.0, camera))
+        track.observed[(track.indices(np.array(2.25)) + 1) % len(track.line)] = False
+        self.assertIsNone(driver._follow(road, 0.0, 0.0, 1 / 12, 4.0, 1.0, camera))
+
     def test_brakes_using_the_same_station_match_as_steering(self):
         driver = Driver()
         track = build_track(*circle())
