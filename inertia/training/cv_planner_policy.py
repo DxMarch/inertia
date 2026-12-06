@@ -1,12 +1,14 @@
 """Register the classical planner's fixed presets with the model factory."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 
+from simulation.grand_prix.policy import Action, Observation
+
 from inertia.perception.cv_planner import DEFAULT_PARAMS, Driver, PlannerParams
-from inertia.training.dataset import Shard
+from inertia.training.dataset import Shard, pool_frame
 from inertia.training.policies import PolicySpec
 
 _PARAMS_FILE = "planner.json"
@@ -16,6 +18,16 @@ class BenchmarkDriver(Driver):
     def load(self, weights_dir: Path | None) -> None:
         if weights_dir is not None:
             self.params = PlannerParams(**json.loads((weights_dir / _PARAMS_FILE).read_text()))
+
+    def drive(self, observation: Observation) -> Action:
+        if observation.frame.shape == (240, 320, 3):
+            previous = observation.previous_frame
+            observation = replace(
+                observation,
+                frame=pool_frame(observation.frame),
+                previous_frame=pool_frame(previous) if previous is not None else None,
+            )
+        return super().drive(observation)
 
 
 def _stage_params(params: PlannerParams, shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> None:
