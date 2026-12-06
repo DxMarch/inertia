@@ -78,3 +78,15 @@ class GaragePPOTest(unittest.TestCase):
         car.strikes, car.contact_strikes, car.penalty_s, car.retired = 5, 5, 25, "black_flag"
         episode.finish({"scores": False})
         self.assertAlmostEqual(episode.rewards[-1], -62.08)
+
+    def test_settling_penalties_does_not_credit_progress_past_finish(self):
+        from inertia.racesim.race import Car
+        from inertia.training.garage_ppo import Episode
+
+        car = Car(index=0, colour=(0, 0, 0), compound="medium", travelled=299.8, penalty_s=5)
+        episode = Episode(0, finish_distance=300.0)
+        episode.on_tick(0, [car], np.zeros((1, 3)))
+        car.finished_at, car.travelled = 80.0, 315.0
+        episode.on_tick(1, [car], np.zeros((1, 3)))
+        episode.finish({"scores": True})
+        np.testing.assert_allclose(episode.rewards, [12.12])

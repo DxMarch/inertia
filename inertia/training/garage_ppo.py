@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,7 @@ class Episode:
     strikes: int = 0
     penalty_s: float = 0.0
     car: Car | None = None
+    finish_distance: float | None = None
 
     def on_tick(self, tick: int, cars: list[Car], poses: np.ndarray) -> None:
         car = cars[self.grid_slot]
@@ -118,8 +120,11 @@ class Episode:
         self.travelled, self.strikes, self.penalty_s = car.travelled, car.strikes, car.penalty_s
 
     def reward(self, car: Car) -> float:
+        travelled = (
+            self.finish_distance if car.finished_at is not None and self.finish_distance is not None else car.travelled
+        )
         return (
-            car.travelled
+            travelled
             - self.travelled
             - 0.08
             - 0.3 * car.off_track
@@ -137,6 +142,10 @@ class Collector(Driver):
     def __init__(self, model: ActorCritic, device: torch.device, episode: Episode) -> None:
         super().__init__()
         self.model, self.device, self.episode = model, device, episode
+
+    def choose_starting_tyre(self, race_info: Mapping[str, Any]) -> str:
+        self.episode.finish_distance = float(race_info["track_length_m"]) * int(race_info["total_laps"])
+        return super().choose_starting_tyre(race_info)
 
     @torch.no_grad()
     def drive(self, observation: Observation) -> Action:
