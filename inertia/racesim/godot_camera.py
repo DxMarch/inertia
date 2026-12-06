@@ -172,7 +172,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         progress = (k + 0.5) * step
         blend = lane_blend(lane, progress)
         road = float(g.width_at(s0 % g.length_m)[edge])
-        outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
+        outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3 * blend  # tapers into the road
         surface.quad(
             at(s0, lane_side * road, 0.008),
             at(s1, lane_side * road, 0.008),

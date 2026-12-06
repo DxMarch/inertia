@@ -8,6 +8,7 @@ Only Silverstone's approach station is measured; the others are where the datase
 race_traffic_tyrewear shards show the 2 m/s limiter starting, and 30% of the lap elsewhere.
 """
 
+import math
 from dataclasses import dataclass
 
 from inertia.racesim.track import RaceTrack
@@ -37,10 +38,42 @@ def pit_lane(track: RaceTrack) -> PitLane:
     if track.name not in _LANES:
         approach = APPROACH_S.get(track.name, 0.3 * track.length_m)
         entry = (approach + APPROACH_M) % track.length_m
-        box = PHASES[0][1]
-        edge = float(track.geometry.width_at((entry + box) % track.length_m)[0])
-        _LANES[track.name] = PitLane(approach, entry, sum(d for _, d, _ in PHASES), box, -(edge + LANE_GAP_M))
+        box, length = PHASES[0][1], sum(d for _, d, _ in PHASES)
+        side = _lane_side(track, entry, length)
+        edge = float(track.geometry.width_at((entry + box) % track.length_m)[0 if side < 0 else 1])
+        _LANES[track.name] = PitLane(approach, entry, length, box, side * (edge + LANE_GAP_M))
     return _LANES[track.name]
+
+
+def _lane_side(track: RaceTrack, entry: float, length: float) -> float:
+    """-1 (right of the road, as at Silverstone) unless the lane's tightest bend is too tight to
+    run inside it without folding; then +1/-1 puts the lane on that bend's outside."""
+    g = track.geometry
+    turns = [
+        (g.point_at(entry + k + 1.0)[2] - g.point_at(entry + k)[2] + math.pi) % (2 * math.pi) - math.pi
+        for k in range(int(length) + 1)
+    ]
+    tightest = max(turns, key=abs)
+    if abs(tightest) * (2.0 * LANE_GAP_M + 2.0) > 1.0:  # radius under the lane's reach plus margin
+        return -math.copysign(1.0, tightest)
+    return -1.0
+
+
+def lane_pose(track: RaceTrack, lane: PitLane, progress_m: float, start_lateral: float) -> tuple[float, float, float]:
+    """(x, y, yaw) of a car `progress_m` along the lane, heading along its own path."""
+
+    def at(p: float) -> tuple[float, float, float]:
+        blend = lane_blend(lane, p)
+        start = start_lateral if p < lane.box_m else 0.0
+        return track.geometry.point_at(
+            (lane.entry_s + p) % track.length_m, start * (1 - blend) + lane.lateral_m * blend
+        )
+
+    x, y, heading = at(progress_m)
+    ax, ay, _ = at(max(0.0, progress_m - 0.1))
+    bx, by, _ = at(min(lane.length_m, progress_m + 0.1))
+    yaw = math.atan2(by - ay, bx - ax) if math.hypot(bx - ax, by - ay) > 1e-6 else heading
+    return x, y, yaw
 
 
 def lane_blend(lane: PitLane, progress_m: float) -> float:
