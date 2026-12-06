@@ -396,9 +396,7 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     lane = pit_lane(track)
     entry = math.floor((car.travelled - lane.entry_s) / length) > math.floor((before - lane.entry_s) / length)
     lap = max(1, int((car.travelled + lane.box_m) // length) + 1)  # the lap the car reaches the box on
-    window = (
-        config.pit_window[0] <= lap - 1 <= config.pit_window[1] or config.pit_window[0] <= lap <= config.pit_window[1]
-    )
+    window = config.pit_window[0] <= lap <= config.pit_window[1]
     finishing = car.travelled + lane.length_m >= config.laps * length
     if (
         entry

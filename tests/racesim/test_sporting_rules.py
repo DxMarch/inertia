@@ -66,6 +66,16 @@ class SportingRulesTest(unittest.TestCase):
         self.assertEqual(result["race_time_s"], 30.0)
         self.assertEqual(result["adjusted_race_time_s"], 35.0)
 
+    def test_stop_is_only_credited_inside_the_pit_window(self):
+        car = Car(0, (0, 0, 0), "medium")
+        config = RaceConfig(laps=10, pit_window=(2, 2))
+        length = self.track.length_m
+        for i in range(1, 128 * 3):
+            car.pit_requested = car.travelled > length  # past the entry for a lap-2 stop
+            self.move(car, length * (i % 128) / 128 + 0.01, False, float(i), config)
+            self.assertIsNone(car.pit_until)
+        self.assertGreater(car.travelled, 2 * length)
+
     def test_wall_hit_is_the_fifth_strike(self):
         config = RaceConfig()
         car = Car(0, (0, 0, 0), "medium")
