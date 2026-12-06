@@ -199,6 +199,8 @@ class Expert:
             side = 0.0 if turn else (1.0 if room_left > room_right else -1.0)
             if turn and self.skill.defend and (room_left if turn > 0 else room_right) > 0.6:
                 side = turn
+            if self.pass_side:  # already alongside: commit to the side we picked
+                side = math.copysign(1.0, self.pass_side + self._offset(station) - car.lateral_m)
             if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and side:
                 self.pass_side = car.lateral_m + side * 0.42 - self._offset(station)  # step out beside it
         elif self.pass_side and not any(-1.0 < t.gap_m < 0.8 and abs(t.lateral_m - lateral) < 0.6 for t in traffic):
