@@ -1,12 +1,14 @@
 # Render server for inertia.racesim: builds the circuit from a scene JSON written by
 # inertia/racesim/godot_camera.py, then renders one onboard frame per request over TCP.
-# Request: one JSON line {"cam": [x, y, yaw], "cars": [[x, y, yaw, r, g, b], ...]}.
+# Request: one JSON line {"cam": [x, y, yaw], "cars": [[x, y, yaw, paint_r, paint_g, paint_b, trim_r, trim_g, trim_b], ...]}.
 # Reply: width*height*3 bytes of RGB. Sim coordinates (x, y, z up) map to Godot (x, z, -y).
 extends SceneTree
 
+const OpenWheelCar = preload("res://open_wheel_car.gd")
+
 var viewport: SubViewport
 var camera: Camera3D
-var cars: Array = []
+var cars: Array[OpenWheelCar] = []
 var world: Node3D
 
 func _init():
@@ -108,57 +110,20 @@ func _mesh(part):
 	node.material_override = material
 	world.add_child(node)
 
-func _car(colour: Color) -> Node3D:
-	var car := Node3D.new()
-	var body := StandardMaterial3D.new()
-	body.albedo_color = colour
-	body.metallic = 0.3
-	body.roughness = 0.4
-	var black := StandardMaterial3D.new()
-	black.albedo_color = Color(0.06, 0.06, 0.06)
-	# sim car frame: x forward, y left, z up; boxes as (centre, size)
-	var parts = [
-		[Vector3(0, 0, 0.045), Vector3(0.50, 0.12, 0.06), body],
-		[Vector3(0.05, 0, 0.075), Vector3(0.16, 0.09, 0.05), body],
-		[Vector3(0.27, 0, 0.02), Vector3(0.05, 0.30, 0.012), body],
-		[Vector3(-0.27, 0, 0.11), Vector3(0.06, 0.26, 0.015), black],
-		[Vector3(-0.26, 0, 0.075), Vector3(0.03, 0.02, 0.07), black],
-	]
-	for p in parts:
-		var box := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(p[1].x, p[1].z, p[1].y)
-		box.mesh = mesh
-		box.material_override = p[2]
-		box.position = Vector3(p[0].x, p[0].z, -p[0].y)
-		car.add_child(box)
-	for wx in [0.17, -0.17]:
-		for wy in [0.13, -0.13]:
-			var wheel := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.05
-			cyl.bottom_radius = 0.05
-			cyl.height = 0.06
-			wheel.mesh = cyl
-			wheel.material_override = black
-			wheel.position = Vector3(wx, 0.05, -wy)
-			wheel.rotation_degrees = Vector3(90, 0, 0)
-			car.add_child(wheel)
-	world.add_child(car)
-	return car
-
 func _pose(request, cam_height: float, pitch_deg: float):
 	var cam: Array = request["cam"]
 	camera.position = _to_godot(cam[0], cam[1], cam_height)
 	camera.rotation = Vector3(deg_to_rad(-pitch_deg), cam[2] - PI / 2, 0)
 	var wanted: Array = request["cars"]
 	while cars.size() < wanted.size():
-		var c: Array = wanted[cars.size()]
-		cars.append(_car(Color(c[3] / 255.0, c[4] / 255.0, c[5] / 255.0)))
+		var car := OpenWheelCar.new()
+		world.add_child(car)
+		cars.append(car)
 	for i in range(cars.size()):
-		var node: Node3D = cars[i]
+		var node := cars[i]
 		node.visible = i < wanted.size()
 		if node.visible:
 			var c: Array = wanted[i]
 			node.position = _to_godot(c[0], c[1], 0.0)
 			node.rotation = Vector3(0, c[2], 0)
+			node.set_livery(Color8(int(c[3]), int(c[4]), int(c[5])), Color8(int(c[6]), int(c[7]), int(c[8])))

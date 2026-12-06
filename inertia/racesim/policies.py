@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from simulation.grand_prix.cli import load_driver
+from inertia.racesim.base.cli import load_driver
 
 _loaded_from: Path | None = None
 

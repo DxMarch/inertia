@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
     "sys_platform == 'linux'",
@@ -177,23 +177,6 @@ wheels = [
 ]
 
 [[package]]
-name = "cognition-grand-prix-sim"
-version = "0.1.0"
-source = { git = "https://github.com/Zakee47/cognition-grand-prix-sim?rev=e91c1b4f0de0121402864c60c7b5cb87870888aa#e91c1b4f0de0121402864c60c7b5cb87870888aa" }
-dependencies = [
-    { name = "gymnasium" },
-    { name = "numba" },
-    { name = "numpy" },
-    { name = "opencv-python-headless" },
-    { name = "pandas" },
-    { name = "pillow" },
-    { name = "pyyaml" },
-    { name = "scipy" },
-    { name = "shapely" },
-    { name = "yamldataclassconfig" },
-]
-
-[[package]]
 name = "dataclasses-json"
 version = "0.6.7"
 source = { registry = "https://pypi.org/simple" }
@@ -336,10 +319,18 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "cognition-grand-prix-sim" },
+    { name = "gymnasium" },
     { name = "modal" },
     { name = "mypy" },
+    { name = "numba" },
+    { name = "opencv-python-headless" },
+    { name = "pandas" },
+    { name = "pillow" },
+    { name = "pyyaml" },
     { name = "ruff" },
+    { name = "scipy" },
+    { name = "shapely" },
+    { name = "yamldataclassconfig" },
 ]
 train = [
     { name = "torch", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
@@ -353,10 +344,18 @@ requires-dist = [{ name = "numpy", specifier = ">=1.26,<3" }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "cognition-grand-prix-sim", git = "https://github.com/Zakee47/cognition-grand-prix-sim?rev=e91c1b4f0de0121402864c60c7b5cb87870888aa" },
+    { name = "gymnasium", specifier = ">=0.29.1,<1" },
     { name = "modal", specifier = ">=1.7.0" },
     { name = "mypy" },
+    { name = "numba", specifier = ">=0.61,<0.66" },
+    { name = "opencv-python-headless", specifier = ">=4.9,<5" },
+    { name = "pandas", specifier = ">=2,<4" },
+    { name = "pillow", specifier = ">=9.1" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "ruff" },
+    { name = "scipy", specifier = ">=1.11" },
+    { name = "shapely", specifier = ">=2" },
+    { name = "yamldataclassconfig", specifier = ">=1.5,<2" },
 ]
 train = [
     { name = "torch", marker = "sys_platform != 'linux'", specifier = "==2.6.0" },
@@ -655,9 +654,6 @@ wheels = [
 name = "nvidia-cufft-cu12"
 version = "11.2.1.3"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "nvidia-nvjitlink-cu12" },
-]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/27/94/3266821f65b92b3138631e9c8e7fe1fb513804ac934485a8d05776e1dd43/nvidia_cufft_cu12-11.2.1.3-py3-none-manylinux2014_x86_64.whl", hash = "sha256:f083fc24912aa410be21fa16d157fed2055dab1cc4b6934a0e03cba69eb242b9", size = 211459117, upload-time = "2024-04-03T20:57:40.402Z" },
 ]

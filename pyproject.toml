@@ -16,7 +16,16 @@ dev = [
     "ruff",
     "mypy",
     "modal>=1.7.0",
-    "cognition-grand-prix-sim",
+    # inertia.racesim.base (our copy of the organizers' public simulator) needs these.
+    "gymnasium>=0.29.1,<1",
+    "numba>=0.61,<0.66",
+    "opencv-python-headless>=4.9,<5",
+    "pandas>=2,<4",
+    "pillow>=9.1",
+    "PyYAML>=6",
+    "scipy>=1.11",
+    "shapely>=2",
+    "yamldataclassconfig>=1.5,<2",
 ]
 # Training only: never needed by the submitted policy at inference time.
 train = [
@@ -32,7 +41,6 @@ package = false
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
-cognition-grand-prix-sim = { git = "https://github.com/Zakee47/cognition-grand-prix-sim", rev = "e91c1b4f0de0121402864c60c7b5cb87870888aa" }
 
 [[tool.uv.index]]
 name = "pytorch-cu124"
@@ -42,6 +50,8 @@ explicit = true
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Copied from the organizers' public simulator: kept as close to the original as possible.
+extend-exclude = ["inertia/racesim/base", "inertia/contract/policy.py", "inertia/contract/tyres.py"]
 
 [tool.ruff.lint]
 select = [
@@ -66,8 +76,12 @@ warn_redundant_casts = true
 warn_return_any = true
 no_implicit_optional = true
 
-# The organizers' public simulator ships no py.typed marker; analyse it anyway so
-# mypy checks our use of Observation, Action and the rest.
+# The runner's `simulation` package is not installed locally (inertia.contract falls back to our
+# copy). Our copy of the organizers' simulator is analysed for our use of it, not checked itself.
 [[tool.mypy.overrides]]
-module = ["simulation.*", "f1tenth_gym.*"]
-follow_untyped_imports = true
+module = ["simulation.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["inertia.racesim.base.*", "inertia.contract.policy", "inertia.contract.tyres"]
+ignore_errors = true

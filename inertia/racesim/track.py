@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
-from simulation.grand_prix.race import TrackGeometry
-from simulation.grand_prix.runoff import RunoffMap
-from simulation.grand_prix.time_trial import TrackAssets, load_track_assets
+
+from inertia.racesim.base.race import TrackGeometry
+from inertia.racesim.base.runoff import RunoffMap
+from inertia.racesim.base.time_trial import TrackAssets, load_track_assets
 
 PROFILE_STEP_M = 0.1
 

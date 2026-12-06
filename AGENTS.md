@@ -15,13 +15,20 @@ keeping, but never edit it without the team's explicit approval.
   Run everything with `uv run`. Don't use pip, venv or requirements.txt.
 - Python 3.12 and PyTorch 2.6.0 match the official worker image. Don't change
   these pins without a reason.
-- `simulation.grand_prix.*` comes from the organizers' public simulator
-  (`cognition-grand-prix-sim`, dev group). Run solo laps with
-  `uv run gp-sim lap --track <circuit> --policy . --weights-dir <dir>`. Its CPU
-  renderer looks different from the race's Godot camera, and it has no pits,
-  tyres or opponents; portal practice is still the official check. Model input
-  is always 160×120: average Godot's 320×240 frames down 2×. Never create a
-  `simulation/` folder at the repo root.
+- We run our own simulator, not the organizers' package. `inertia/racesim/base/`
+  is our copy of their public practice sim (cognition-grand-prix-sim, F1TENTH
+  physics, maps, run-off); keep it close to the original and its licences in
+  `licenses/`. Solo laps:
+  `uv run python -m inertia.racesim.base lap --track <circuit> --policy . --weights-dir <dir>`.
+- Races: `uv run python -m inertia.racesim` (see docs/RACESIM.md) adds opponents,
+  tyres, pits, strikes and the server's 320×240 Godot camera (`--renderer godot`,
+  Godot 4.6.3 as the organizers pin). Keep its driving identical to the base
+  physics and label anything not confirmed by the organizers as an assumption.
+  Portal practice is still the official check. Model input is always 160×120:
+  average Godot's 320×240 frames down 2×.
+- Race-time code imports the policy types from `inertia.contract` (the runner's
+  `simulation.grand_prix.policy` when present, our copy otherwise). Never create
+  a `simulation/` folder at the repo root.
 - There is no team GPU. Train on Modal for now (each member has credits on
   their own workspace), but keep training code runnable on a local GPU too.
 

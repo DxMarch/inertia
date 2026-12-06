@@ -1,9 +1,9 @@
 """Onboard camera rendered by Godot 4, like the race server, instead of the NumPy approximation.
 
 The circuit is built from the public map (road, white edge lines, red and white kerbs, run-off
-surfaces, barriers as walls, hills) and handed to `godot/server.gd`, which renders one frame per
-request over a local socket. Godot runs its OpenGL renderer, so it works on a GPU or on CPU through
-Mesa's llvmpipe; without a display it is started under `xvfb-run`.
+surfaces and the pit lane, with grass, hills and sky around it) and handed to `godot/server.gd`,
+which renders one frame per request over a local socket. Godot runs its OpenGL renderer, so it
+works on a GPU or on CPU through Mesa's llvmpipe; without a display it runs under `xvfb-run`.
 """
 
 from __future__ import annotations
@@ -22,15 +22,16 @@ from pathlib import Path
 
 import numpy as np
 
-from inertia.racesim.camera import BARRIER_COLOURS, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
+from inertia.racesim.camera import CAR_LIVERIES, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
 from inertia.racesim.track import RaceTrack
+from inertia.racesim.venue import RAMP_M, pit_lane
 
 PROJECT = Path(__file__).with_name("godot")
-GRASS = (92, 132, 62)
-TARMAC = (78, 78, 82)
+GRASS = (51, 74, 37)
+TARMAC = (43, 44, 46)
 LINE = (236, 236, 234)
 LINE_WIDTH_M = 0.035
-WALL_HEIGHT_M = 0.14
+SCENE_VERSION = 7  # bump when build_scene changes, to refresh cached scenes
 
 
 def find_godot() -> str:
@@ -50,6 +51,9 @@ class _Mesh:
         self.roughness = roughness
 
     def quad(self, a, b, c, d, colour: tuple[int, int, int]) -> None:
+        # Godot lights a face by its winding: wind every quad the same way, as seen from above.
+        if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0:
+            a, b, c, d = a, d, c, b
         for p in (a, b, c, a, c, d):
             self.vertices.extend((float(p[0]), float(p[1]), float(p[2])))
             self.colours.extend(colour)
@@ -64,7 +68,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     g, runoff = track.geometry, track.runoff
     stations = np.arange(0.0, g.length_m, step).tolist()
     segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1).tolist()
-    surface, walls = _Mesh(), _Mesh(0.7)
+    surface = _Mesh()
 
     def at(s: float, lateral: float, z: float = 0.0) -> tuple[float, float, float]:
         x, y, _ = g.point_at(s % g.length_m, lateral)
@@ -110,13 +114,30 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
                     colour,
                 )
                 inner = outer
-            wall = BARRIER_COLOURS[profile.barrier]
-            dim = 0.9 if (k // 4) % 2 else 1.0
-            shade = (int(wall[0] * dim), int(wall[1] * dim), int(wall[2] * dim))
-            lateral = sign * (inner + 0.02)
-            walls.quad(
-                at(s0, lateral), at(s1, lateral), at(s1, lateral, WALL_HEIGHT_M), at(s0, lateral, WALL_HEIGHT_M), shade
-            )
+
+    lane = pit_lane(track)  # drawn over the kerbs and run-off it replaces
+    lane_side = 1.0 if lane.lateral_m > 0 else -1.0
+    edge = 0 if lane_side < 0 else 1
+    for k in range(int(lane.length_m / step)):
+        s0, s1 = lane.entry_s + k * step, lane.entry_s + (k + 1) * step
+        progress = (k + 0.5) * step
+        blend = max(0.0, min(1.0, progress / RAMP_M, (lane.length_m - progress) / RAMP_M))
+        road = float(g.width_at(s0 % g.length_m)[edge])
+        outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
+        surface.quad(
+            at(s0, lane_side * road, 0.008),
+            at(s1, lane_side * road, 0.008),
+            at(s1, lane_side * outer, 0.008),
+            at(s0, lane_side * outer, 0.008),
+            TARMAC,
+        )
+        surface.quad(
+            at(s0, lane_side * outer, 0.009),
+            at(s1, lane_side * outer, 0.009),
+            at(s1, lane_side * (outer + LINE_WIDTH_M), 0.009),
+            at(s0, lane_side * (outer + LINE_WIDTH_M), 0.009),
+            LINE,
+        )
     ground = _Mesh(1.0)
     xs, ys = g.xs, g.ys
     cx, cy = float(xs.mean()), float(ys.mean())
@@ -143,7 +164,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
             (cx + radius * math.cos(a1), cy + radius * math.sin(a1)),
         )
         hills.quad((*p0, -0.01), (*p1, -0.01), (*p1, max(h1, 1.0)), (*p0, max(h0, 1.0)), (84, 112, 62))
-    return [ground.as_json(), surface.as_json(), walls.as_json(), hills.as_json()]
+    return [ground.as_json(), surface.as_json(), hills.as_json()]
 
 
 @dataclass
@@ -164,7 +185,7 @@ class GodotCamera:
     def __post_init__(self) -> None:
         cache = Path(tempfile.gettempdir()) / "inertia-racesim"
         cache.mkdir(exist_ok=True)
-        scene = cache / f"{self.track.name}-{self.seed}.json"
+        scene = cache / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}.json"
         if not scene.exists():
             payload = {
                 "meshes": build_scene(self.track, self.seed),
@@ -184,7 +205,10 @@ class GodotCamera:
                 cam_height=self.cam_height,
                 pitch_deg=self.pitch_deg,
             )
-            scene = cache / f"{self.track.name}-{self.seed}-{self.width}x{self.height}-{self.cam_height}.json"
+            scene = (
+                cache
+                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.cam_height}.json"
+            )
             scene.write_text(json.dumps(payload))
         port = self.port or _free_port()
         command = [
@@ -215,7 +239,10 @@ class GodotCamera:
 
     def render(self, x: float, y: float, yaw: float, cars: list[CarPose] | tuple[CarPose, ...] = ()) -> np.ndarray:
         assert self._sock is not None
-        request = {"cam": [x, y, yaw], "cars": [[c.x, c.y, c.yaw, *c.colour] for c in cars]}
+        request = {
+            "cam": [x, y, yaw],
+            "cars": [[c.x, c.y, c.yaw, *c.colour, *CAR_LIVERIES.get(c.colour, c.colour)] for c in cars],
+        }
         self._sock.sendall((json.dumps(request) + "\n").encode())
         size = self.width * self.height * 3
         data = bytearray()
