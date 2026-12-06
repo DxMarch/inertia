@@ -235,9 +235,5 @@ __marimo__/
 # Personal Claude Code settings (shared settings live in .claude/settings.json)
 .claude/settings.local.json
 
-# research/ working state (large or machine-specific; see research/README.md)
-/research/mlflow/
-/research/weights_runs/
-/research/dagger_data/
-/research/localdata/
-/research/dataset/
+# Training run outputs (see docs/TRAINING.md)
+/runs/

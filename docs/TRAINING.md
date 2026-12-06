@@ -60,8 +60,41 @@ uv run modal volume put inertia-dataset data/gp-dataset /gp-dataset
 uv run modal volume ls inertia-dataset /gp-dataset
 ```
 
-Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
-How to launch a training job will be documented with the Modal app itself.
+Jobs mount the volume at `/data` and read `/data/gp-dataset/manifest.json` and
+`/data/gp-dataset/shards/`.
+
+## Model
+
+`inertia/training/train.py` trains the camera CNN that `inertia/policy/cnn.py` runs:
+
+- **Input:** Godot frames pooled 2× to 120×160, sky cropped to rows 46–118 (72×160),
+  normalised with fixed constants. One frame, no measured speed: in the data the
+  target speed almost equals the measured speed, so the net would learn to copy it.
+- **Network:** 4 convolutions (24-32-48-64 channels; batch norm folded in at export),
+  flatten, dropout 0.3, a 128-unit dense layer, then heads for one shared steering
+  output, one speed output per dataset teacher, and an auxiliary curvature output.
+  The driver uses the `map_teacher` speed head.
+- **Data:** every Godot shard except `demo_vision_lap` (its teacher never finished a
+  lap) and the stalled rows in `Silverstone_vision_lap`. Batches are balanced by
+  teacher. Augmentation: horizontal flip, colour, grayscale, glare, blur, noise and
+  ±2 px crop jitter, so the hidden circuits' colours don't throw it.
+- **Training:** AdamW with a one-cycle schedule, 25 epochs, about a minute on an
+  A10G. Zandvoort is held out unless `--all-tracks`; we keep the final epoch rather
+  than picking one by its Zandvoort score. Shipped models train on all four tracks.
+
+## Pipeline
+
+```sh
+uv run modal run inertia/training/preprocess.py                              # pool + label table -> /data/v1
+uv run modal run inertia/training/train.py --name v1-heldout                  # Zandvoort held out
+uv run modal run inertia/training/train.py --name v1-all --all-tracks         # the model we ship
+uv run modal volume get inertia-dataset v1/runs/v1-all runs/                  # weights, reference, report
+uv run python -m inertia.training.check_port runs/v1-all                      # NumPy == PyTorch
+```
+
+`runs/` is gitignored. Add a `driver_config.json` (see
+[DRIVER.md](DRIVER.md#weights)), drive local laps, then publish as in
+[SUBMITTING.md](SUBMITTING.md).
 
 ## Evaluation
 

@@ -47,7 +47,8 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
   (`race_traffic_tyrewear`), 5.3 (`race_grid`, `race_godot`), 5.4 (`map_reference`, `recovery`, `corner`) and 6.8 m/s
   (`vision_lap`). `vision_lap` sometimes outputs 0. Raw speed labels average
   several different drivers.
-- **Measured speeds** are 0–7 m/s.
+- **Measured speeds** are 0–7 m/s. `Silverstone_vision_lap` has about 1,850 rows
+  of a stalled car (speed 0, target 0) that would teach the model to stop; training drops them.
 - **Frame history:** pair rows only within an episode with consecutive ticks.
   `recovery`, `crash_recovery` and `corner` are fully consecutive; the lap
   segments mix 1- and 2-tick steps; race shards are recorded every 2 ticks

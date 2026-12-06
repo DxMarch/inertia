@@ -71,3 +71,8 @@ no_implicit_optional = true
 [[tool.mypy.overrides]]
 module = ["simulation.*", "f1tenth_gym.*"]
 follow_untyped_imports = true
+
+# PyTorch is only in the train group, which CI doesn't install.
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*"]
+ignore_missing_imports = true

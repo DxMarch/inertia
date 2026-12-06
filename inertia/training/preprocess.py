@@ -1,8 +1,14 @@
-"""Pool every shard to 120x160 and gather labels into one array on the gp-data volume."""
+"""Pool every Godot shard to 120x160 and gather labels into one array on the `inertia-dataset` volume.
+
+    uv run modal run inertia/training/preprocess.py
+
+Reads /data/gp-dataset and writes /data/v1/{frames120x160.npy,labels.npz}.
+"""
+
 import modal
 
 app = modal.App("gp-preprocess")
-vol = modal.Volume.from_name("gp-data")
+vol = modal.Volume.from_name("inertia-dataset")
 image = modal.Image.debian_slim(python_version="3.12").pip_install("numpy")
 TEACHERS = ["map_teacher", "recovery_map_teacher", "cv_planner", "race_reference", "demo_vision"]
 
@@ -11,12 +17,32 @@ TEACHERS = ["map_teacher", "recovery_map_teacher", "cv_planner", "race_reference
 def run():
     import json
     from pathlib import Path
+
     import numpy as np
 
     root = Path("/data/gp-dataset")
     manifest = json.loads((root / "manifest.json").read_text())
-    frames, cols = [], {k: [] for k in ("track", "segment", "teacher", "steer", "speed", "meas_speed",
-                                         "curvature", "is_recovery", "episode", "tick", "prev")}
+    frames: list[np.ndarray]
+    cols: dict[str, list[np.ndarray]]
+    frames, cols = (
+        [],
+        {
+            k: []
+            for k in (
+                "track",
+                "segment",
+                "teacher",
+                "steer",
+                "speed",
+                "meas_speed",
+                "curvature",
+                "is_recovery",
+                "episode",
+                "tick",
+                "prev",
+            )
+        },
+    )
     segments = manifest["segments"]
     tracks = manifest["public_training_tracks"]
     offset = 0
@@ -49,7 +75,12 @@ def run():
     out = Path("/data/v1")
     out.mkdir(exist_ok=True)
     np.save(out / "frames120x160.npy", np.concatenate(frames))
-    np.savez(out / "labels.npz", tracks=np.array(tracks), segments=np.array(segments),
-             teachers=np.array(TEACHERS), **{k: np.concatenate(v) for k, v in cols.items()})
+    np.savez(
+        out / "labels.npz",
+        tracks=np.array(tracks),
+        segments=np.array(segments),
+        teachers=np.array(TEACHERS),
+        **{k: np.concatenate(v) for k, v in cols.items()},
+    )
     vol.commit()
     print("total", offset)

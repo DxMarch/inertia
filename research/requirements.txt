@@ -1,8 +1,0 @@
-# Tooling for research/scripts (NOT needed by the submitted driver, which only needs numpy).
-numpy>=1.26,<2.4
-mlflow>=3.0
-modal>=1.0
-huggingface_hub
-pillow
-# Local simulator (closed-loop laps, oracle, DAgger). Python 3.10-3.13:
-#   pip install git+https://github.com/Zakee47/cognition-grand-prix-sim.git
