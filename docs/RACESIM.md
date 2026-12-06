@@ -25,7 +25,7 @@ surfaces and track-limit test. Everything below is added on top.
 | | `gp-sim lap` | `inertia.racesim` |
 | --- | --- | --- |
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
-| Cars | Ours only | Ours plus bots at four difficulties or copies of any driver, drawn in the camera |
+| Cars | Ours only | Ours plus noisy scripted cars or copies of any driver, drawn in the camera |
 | Radar | All slots invalid | 4 nearest cars, with the fields in [DRIVER.md](DRIVER.md) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
 | Race rules | Track limits per lap | 5 strikes (track limits and contacts) = black flag; first step over 50 ms retires the car |
@@ -58,26 +58,16 @@ As reported by the organizers after GP1:
 - **Retired cars:** cleared from the track by default; `--keep-retired` leaves them parked
   where they stopped as obstacles, as in the GP1 rerun.
 
-## Bots
+## Opponents
 
-`--difficulty easy|medium|hard|expert` (default medium) sets every scripted car's skill:
-
-| | Line | Top speed | Corner grip | Noise | Traffic |
-| --- | --- | --- | --- | --- | --- |
-| easy | centreline | 4.2 m/s | 3 m/s² | high, frequent mistakes | follows |
-| medium | halfway to the racing line | 5.0 m/s | 4 m/s² | moderate | follows, passes |
-| hard | racing line inside the white lines | 6.0 m/s | 5 m/s² | low | follows, passes, defends |
-| expert | racing line using the kerbs (two wheels over) | 7.0 m/s | 6 m/s² | very low | follows, passes, defends |
-
-The racing line is a minimum-curvature line over the track width (an elastic band smoothed
-inside the edges, out to the first kerb band for expert). In traffic a bot brakes to keep a
-speed-dependent gap to the car ahead, steps out to the side with more room on straights to
-pass, leaves a car's width to a car alongside, and drifts to the inside of the next corner
-when a faster car is close behind. Each bot pits once when tyre wear and the compound model
-say so, inside the pit window. Noise adds steering jitter, a wandering line, lap-to-lap pace
-changes and occasional mistakes (a lock-up or running wide); `--no-opponent-noise` turns it
-off. With `--opponent-policy` every opponent is a separate instance of that driver, with its
-own camera and observations.
+Scripted cars follow the centreline at a random lateral offset with their own top speed
+(`--opponent-speeds`, default 4.6, 4.8 and 5.0 m/s) and a grip-limited speed profile, and
+pit once near their compound's wear cliff, onto a compound from the tyre model. Noise makes
+them imperfect: steering jitter, a slowly wandering line, ±3% pace from lap to lap and about
+one mistake every three laps (a lock-up or running wide); `--no-opponent-noise` turns it off.
+With `--opponent-policy` every opponent is a separate instance of that driver, with its own
+camera and observations. Smarter bots (difficulty levels, racing lines, passing) are parked on
+the `devin/1796536992-race-bots` branch.
 
 ## Latency on an H100
 
@@ -98,8 +88,11 @@ against practice telemetry:
 - Tyre wear and grip use the compound specs and wear rate from
   `inertia/strategy/tyre_strategy.py`. `--wear-scale` (default 10 ÷ laps) makes a short
   race wear tyres as much as a 10-lap one.
-- A pit request is served when the car next crosses the start line inside the pit window.
-  The car is parked for `pit_loss_s` (6 s) instead of driving the pit lane.
+- A pit request is taken when the car next crosses the start line inside the pit window
+  (one or two stops). The car then drives a 40 m pit lane beside the start straight at
+  2 m/s, stops 2.5 s in the box halfway along, and rejoins on the requested compound: about
+  14 s lost on Spielberg. The real pit-lane geometry and limits are unknown.
   `pit_status` is `none`, `requested` or `in_pit`; the real values are unknown.
+- Opponents follow an offset centreline with a grip-limited speed profile (4.6–5.0 m/s).
 - Contact between cars adds 5% damage, slows the rear car to 90% of the front car's speed and
   pushes overlapping cars apart; a wall hit adds 20%. The organizers' damage model is unknown.
