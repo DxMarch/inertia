@@ -48,6 +48,12 @@ class Driver(BaselineDriver):
             grip = observation.situation.grip_fraction if observation.situation is not None else 1.0
             speed = self.params.target_speed(steer, curvature, grip, observation.speed_mps)
         else:
-            steer, speed = 0.0, 0.0
+            steer, curvature, grip, speed = 0.0, math.nan, 0.0, 0.0
+        speed = self._adjust_speed(observation, steer, curvature, grip, speed)
         pit_request, pit_compound = self._pit(observation)
         return Action(steer, speed, pit_request, pit_compound)
+
+    def _adjust_speed(
+        self, observation: Observation, steer: float, curvature: float, grip: float, live_speed: float
+    ) -> float:
+        return live_speed

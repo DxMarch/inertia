@@ -80,3 +80,42 @@ controller is tuned for lap time, not teacher speed agreement.
 Local CPU startup was 1.58 s and driving latency was 2.91 ms at p99 across
 362 Godot race frames with synthetic radar and race state. Neither check
 includes official worker transport or live portal practice.
+
+## Lap-memory policy
+
+`inertia.lap_memory_driver:Driver` uses the same checkpoint, steering and pit
+strategy. It drives lap one with the original speed controller and records
+curvature against integrated speed at 20 Hz. From lap two, a rolling preview
+can raise the speed cap on clear straights and set a braking limit before
+corners. Each lap transition resets the distance estimate; a distinctive
+recent curvature match can correct local drift. Ambiguous matches do not
+reset confidence, and the driver falls back to live speed when confidence
+expires or the car is pitting or recovering.
+
+Register it with the model factory using
+`--plugin inertia.training.lap_memory_plugin`. The factory's one-lap
+benchmark cannot distinguish it from learned perception with the same
+weights. To compare lap two, run continuous two-lap stints with both policies
+and the same checkpoint:
+
+```sh
+uv run --group train python -m inertia.training.compare_lap_memory \
+  --weights-dir weights/learned-perception --workers 4
+```
+
+Each JSON row reports both lap times, track-limit excursions and contacts
+(a solo wall collision ends the run). A null time means the lap did not finish.
+This test supplies a lap counter but no opponents, tyre wear or pit stops.
+
+With the checkpoint above and seed 0, both policies matched on lap one and
+completed it cleanly on all four circuits. Lap two:
+
+| Circuit | Learned | Lap memory | Excursions (learned / memory) | Contacts (learned / memory) |
+| --- | ---: | ---: | ---: | ---: |
+| Spielberg | 54.49 s | 52.80 s | 0 / 0 | 0 / 0 |
+| Silverstone | 76.50 s | 75.73 s | 0 / 0 | 0 / 0 |
+| Spa | DNF | DNF | 0 / 0 | 1 / 1 |
+| Zandvoort | DNF | DNF | 0 / 1 | 1 / 1 |
+
+Memory saved 2.46 seconds across the two shared finishes but did not improve
+completion and added an excursion at Zandvoort. It remains opt-in.
