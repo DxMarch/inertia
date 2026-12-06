@@ -146,8 +146,8 @@ def _apply(car: Car, action: Action, config: RaceConfig) -> None:
         car.missed += 1
         return
     car.control = (action.steering_rad, min(action.target_speed_mps, 8.0))
-    car.pit_requested = bool(action.pit_request)
-    if action.pit_request:
+    if action.pit_request:  # a request stays queued until the stop is served
+        car.pit_requested = True
         car.pit_compound = action.pit_compound or car.pit_compound or car.compound
 
 
