@@ -62,6 +62,7 @@ DAMAGE_PER_MPS = 0.04  # damage per m/s of closing speed (a 5 m/s hit ~ a wall h
 MIN_IMPACT_MPS = 0.5  # slower touches (leaning on or shoving a car) add no damage
 CAR_LENGTH_M = 0.58  # f1tenth body length
 FOLLOW_HEADWAY_S = 0.35  # scripted cars keep this time gap (plus 0.25 m) to a car directly ahead
+MAX_SPEED_MPS = 8.0  # the server's cap on target speed
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
 QUALIFYING_DEADLINE_MS = 100.0
@@ -432,14 +433,14 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None,
                 steer, speed = car.control
                 if step < car.start_delay_ticks * interval:
                     continue
-                if car.pit_status == "approach":
-                    speed = min(speed, APPROACH_SPEED_MPS)
                 if car.pit_status in SERVER_PHASES or car.retired:
                     steer, speed = 0.0, 0.0
                 if car.retired:
                     _park(agents[i].state)
                 else:
-                    speed = _slipstream(car, cars, speeds, length, speed, steer)
+                    speed = min(MAX_SPEED_MPS, _slipstream(car, cars, speeds, length, speed, steer))
+                if car.pit_status == "approach":
+                    speed = min(speed, APPROACH_SPEED_MPS)
                 grip = _grip_at_wear(DEFAULT_COMPOUND_SPECS[car.compound], car.wear)
                 grip *= _dirty_air(car, cars, speeds, length) * (1 - 0.3 * car.damage)
                 agents[i].params = dict(base_params[i], mu=base_params[i]["mu"] * grip)
