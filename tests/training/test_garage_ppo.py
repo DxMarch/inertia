@@ -47,7 +47,9 @@ class GaragePPOTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(garage_ppo, "warm_start", return_value=garage_ppo.ActorCritic()),
             patch.object(garage_ppo, "run_race", side_effect=fake_race) as race,
-            patch.object(garage_ppo, "evaluate_residual", side_effect=[(1, -6, 1.0), (2, -5, 1.0), (2, -6, 2.0)]),
+            patch.object(
+                garage_ppo, "evaluate_residual", side_effect=[(0, -4, 3, 1.0), (1, -5, 1, 1.0), (1, -6, 2, 2.0)]
+            ),
             patch.object(garage_ppo, "ppo_update"),
             patch.object(torch.cuda, "is_available", return_value=False),
         ):
@@ -59,6 +61,7 @@ class GaragePPOTest(unittest.TestCase):
             garage_ppo.warm_start.assert_not_called()
             metadata = json.loads((Path(folder) / "training.json").read_text())
             self.assertEqual(metadata["selected_update"], 9)
+            self.assertEqual(metadata["look"], "dataset")
             self.assertTrue((weights / "actor.pt").is_file())
             self.assertTrue((Path(folder) / "latest" / "actor.pt").is_file())
 
@@ -98,14 +101,14 @@ class GaragePPOTest(unittest.TestCase):
     def test_residual_traffic_evaluation_uses_simulators_distance_based_cutoff(self):
         from inertia.training import garage_ppo
 
-        results = [{"finished": True}, {"strikes": 2, "laps_completed": 2.75}]
+        results = [{"finished": True}, {"scores": False, "strikes": 2, "laps_completed": 2.75}]
         with (
             patch.object(garage_ppo, "ResidualDriver"),
             patch.object(garage_ppo, "run_race", side_effect=results) as race,
         ):
             score = garage_ppo.evaluate_residual(Path("weights"), ("Spa",), seed=0)
 
-        self.assertEqual(score, (1, -2, 2.75))
+        self.assertEqual(score, (0, -2, 1, 2.75))
         solo, traffic = [call.args[1] for call in race.call_args_list]
         self.assertEqual((solo.laps, solo.cutoff_s), (1, 150.0))
         self.assertEqual((traffic.laps, traffic.cutoff_s), (3, None))

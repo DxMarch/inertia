@@ -157,9 +157,10 @@ curriculum cycles through the public training circuits: three two-lap races
 against one easy bot, then nine three-lap races against three medium bots.
 Training races use a lap-two pit window. Zandvoort stays held out. After
 updates 3, 9 and 12, deterministic driving on the unaugmented race camera on the
-training circuits selects the checkpoint with the most solo laps completed,
-then the fewest strikes and most distance covered against three medium bots.
-Rollouts use the race camera with seeded brightness, contrast and small
+training circuits selects the checkpoint with the most scoring finishes and then
+fewest strikes against three medium bots, followed by solo laps and traffic progress.
+Rollouts and checkpoint selection use racesim's NumPy `Look.dataset()` preset.
+Rollouts add seeded brightness, contrast and small
 pixel shifts on the actor input. The camera planner sees the original frame.
 The simulator pin is the `SIM_TAG, SIM_COMMIT, SIM_DIGEST` tuple in
 `inertia/training/garage_ppo.py`; the digest must match the tagged simulator
@@ -208,7 +209,7 @@ artifacts whose plug-ins are not available in the current checkout.
 
 Solo laps do not exercise race traffic, tyres or pit strategy, and their
 CPU-rendered camera differs from the official race view. Use `benchmark --race`
-for three-lap NumPy races with three medium bots, starting at the back, on the
+for three-lap NumPy races with the `Look.dataset()` preset and three medium bots, starting at the back, on the
 same four circuits. The race board prioritizes scoring finishes (which require
 a stop and two dry compounds), then total adjusted time for a perfect result;
 otherwise it compares finishes, progress, disqualifications and strikes before

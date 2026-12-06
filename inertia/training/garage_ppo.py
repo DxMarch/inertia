@@ -21,6 +21,7 @@ from inertia.racesim.pit import SERVER_PHASES
 from inertia.racesim.race import Car, RaceConfig, run_race
 from inertia.training.dataset import TEST_TRACKS, TRAIN_TRACKS, Shard
 from inertia.training.policies import PolicySpec
+from inertia.training.race_look import dataset_look
 
 SIM_TAG, SIM_COMMIT, SIM_DIGEST = (
     "rl-sim-multicar-2026-12-06-v4",
@@ -312,30 +313,32 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
     )
 
 
-def evaluate_residual(weights_dir: Path, tracks: tuple[str, ...], seed: int) -> tuple[int, int, float]:
-    solo_laps, strikes, progress = 0, 0, 0.0
+def evaluate_residual(weights_dir: Path, tracks: tuple[str, ...], seed: int) -> tuple[int, int, int, float]:
+    scoring, solo_laps, strikes, progress = 0, 0, 0, 0.0
     for track in tracks:
         for opponents, laps in ((0, 1), (OPPONENTS, RACE_LAPS)):
             driver = ResidualDriver()
             driver.load(weights_dir)
-            result = run_race(
-                driver,
-                RaceConfig(
-                    track=track,
-                    seed=seed,
-                    opponents=opponents,
-                    grid_slot=opponents,
-                    laps=laps,
-                    pit_window=PIT_WINDOW,
-                    cutoff_s=None if opponents else 150.0,
-                ),
-            )
+            with dataset_look():
+                result = run_race(
+                    driver,
+                    RaceConfig(
+                        track=track,
+                        seed=seed,
+                        opponents=opponents,
+                        grid_slot=opponents,
+                        laps=laps,
+                        pit_window=PIT_WINDOW,
+                        cutoff_s=None if opponents else 150.0,
+                    ),
+                )
             if opponents:
+                scoring += int(result["scores"])
                 strikes += int(result["strikes"])
                 progress += float(result["laps_completed"])
             else:
                 solo_laps += int(result["finished"])
-    return solo_laps, -strikes, progress
+    return scoring, -strikes, solo_laps, progress
 
 
 def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> None:
@@ -356,7 +359,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-5)
     races: list[dict[str, Any]] = []
     checkpoints: list[dict[str, Any]] = []
-    best: tuple[int, int, float] | None = None
+    best: tuple[int, int, int, float] | None = None
     selected_update = 0
     metadata = weights_dir.parent / "training.json"
     latest = weights_dir.parent / "latest"
@@ -379,7 +382,8 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             start_light_count=0,
         )
         ep = Episode(config.grid_slot)
-        result = run_race(ResidualCollector(model, device, ep, seed=config.seed), config, on_tick=ep.on_tick)
+        with dataset_look():
+            result = run_race(ResidualCollector(model, device, ep, seed=config.seed), config, on_tick=ep.on_tick)
         ep.finish(result)
         ppo_update(model, optimizer, [ep], device)
         races.append(
@@ -396,7 +400,13 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
         if update in (3, 9, len(curriculum)):
             score = evaluate_residual(latest, tracks, seed + len(curriculum))
             checkpoints.append(
-                {"update": update, "solo_laps": score[0], "traffic_strikes": -score[1], "traffic_laps": score[2]}
+                {
+                    "update": update,
+                    "traffic_scoring_finishes": score[0],
+                    "traffic_strikes": -score[1],
+                    "solo_laps": score[2],
+                    "traffic_laps": score[3],
+                }
             )
             if best is None or score > best:
                 best = score
@@ -410,6 +420,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
                     "simulator_tree_sha256": SIM_DIGEST,
                     "device": str(device),
                     "renderer": "numpy",
+                    "look": "dataset",
                     "augmented_actor_input": True,
                     "races": races,
                     "checkpoints": checkpoints,

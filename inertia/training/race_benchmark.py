@@ -11,6 +11,7 @@ from inertia.racesim.race import RaceConfig, run_race
 from inertia.training.benchmark import Evaluation, Result
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import Driver, PolicySpec
+from inertia.training.race_look import dataset_look
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,8 @@ def run_registered_race(
         renderer="numpy",
         cutoff_s=cutoff_s,
     )
-    return RaceResult(job, run_race(driver, config))
+    with dataset_look():
+        return RaceResult(job, {**run_race(driver, config), "look": "dataset"})
 
 
 def rank_races(offline: list[Result], races: list[RaceResult]) -> list[Result]:

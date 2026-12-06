@@ -1,10 +1,24 @@
 import unittest
 
+import numpy as np
+
+from inertia.racesim import race
+from inertia.racesim.camera import Look
 from inertia.training.benchmark import Evaluation, Result
 from inertia.training.race_benchmark import RaceResult, race_jobs, rank_races
+from inertia.training.race_look import dataset_look
 
 
 class RaceBenchmarkTest(unittest.TestCase):
+    def test_dataset_look_uses_garage_preset_without_changing_opponent_seed(self):
+        rng = np.random.default_rng(7)
+        control = np.random.default_rng(7)
+        with dataset_look():
+            self.assertEqual(race.Look.sample(rng), Look.dataset())
+        Look.sample(control)
+        self.assertEqual(rng.random(), control.random())
+        self.assertIs(race.Look, Look)
+
     def test_scoring_finishes_outrank_offline_error_and_report_penalties(self):
         rows = [Result("fast", "v1", Evaluation(0.1, {})), Result("legal", "v1", Evaluation(0.5, {}))]
         completed = dict(
