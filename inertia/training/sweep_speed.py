@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from inertia.training.paths import REPO, WORK
+from inertia.training.run_laps import CNN_ENTRY_POINT
 
 
 def main() -> None:
@@ -43,7 +44,7 @@ def main() -> None:
             "--weights",
             str(wdir),
             "--entry-point",
-            "inertia.policy.cnn_driver:Driver",
+            CNN_ENTRY_POINT,
         ]
         cmd += ["--seeds", *map(str, args.seeds)]
         if args.tracks:

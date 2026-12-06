@@ -18,12 +18,31 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from inertia.perception.learned import CHECKPOINT as PERCEPTION_CHECKPOINT
+from inertia.policy.cnn import CHECKPOINT as CNN_CHECKPOINT
 from inertia.training.paths import REPO, TRACKS, WORK
+
+CNN_ENTRY_POINT = "inertia.policy.cnn_driver:Driver"
+SUBMISSION_ENTRY_POINT = "driver:Drive"
 
 
 def gp_sim() -> Path:
     found = os.environ.get("GP_SIM") or shutil.which("gp-sim") or WORK / "simenv" / "bin" / "gp-sim"
     return Path(found).expanduser().resolve()
+
+
+def lap_entry_point(source: Path, weights: Path | None, override: str | None) -> str:
+    if override is not None:
+        return override
+    if (
+        weights is not None
+        and (weights / CNN_CHECKPOINT).is_file()
+        and not (weights / "policy.txt").exists()
+        and not (weights / PERCEPTION_CHECKPOINT).is_file()
+        and (source / "inertia/policy/cnn_driver.py").is_file()
+    ):
+        return CNN_ENTRY_POINT
+    return SUBMISSION_ENTRY_POINT
 
 
 def lap(
@@ -48,7 +67,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-key", required=True, help="MLflow run_key tag (e.g. d1-all)")
     ap.add_argument("--source", type=Path, default=REPO)
-    ap.add_argument("--entry-point", default="driver:Drive")
+    ap.add_argument("--entry-point", help="override the entry point inferred from the source and weights")
     ap.add_argument("--weights", type=Path)
     ap.add_argument("--tracks", nargs="+", default=TRACKS)
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
@@ -63,9 +82,11 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="laps-") as tmp:
         archive = subprocess.run(["git", "-C", str(args.source), "archive", "HEAD"], capture_output=True, check=True)
         subprocess.run(["tar", "-xf", "-", "-C", tmp], input=archive.stdout, check=True)
+        source = Path(tmp)
+        entry_point = lap_entry_point(source, weights, args.entry_point)
         jobs = [(t, s) for s in args.seeds for t in args.tracks]
         with ThreadPoolExecutor(args.jobs) as pool:
-            results = list(pool.map(lambda j: lap(Path(tmp), weights, j[0], j[1], args.cutoff, args.entry_point), jobs))
+            results = list(pool.map(lambda j: lap(source, weights, j[0], j[1], args.cutoff, entry_point), jobs))
     for r in sorted(results, key=lambda r: (r["track"], r["seed"])):
         error = f"  ERR {r['error'][-300:]}" if "error" in r else ""
         print(

@@ -435,14 +435,17 @@ in `$INERTIA_WORK` if set (`mlflow/`, `weights_runs/`), otherwise in `runs/`.
 | `dagger.oracle_laps`, `dagger.margin_laps` | Expert laps over a grid of limits; our laps with the closest approach to the track edge |
 
 ```sh
-uv run python -m inertia.training.run_laps --run-key d1-all --weights runs/d1-all --seeds 0 1 \
-  --entry-point inertia.policy.cnn_driver:Driver
+uv run python -m inertia.training.run_laps --run-key d1-all --weights runs/d1-all --seeds 0 1
 uv run python -m inertia.training.race_harness out.json --weights runs/d1-all --scenarios stopped one_ahead
 uv run python -m inertia.training.dagger.collect runs/dagger/iter1 --weights runs/d1-all --lat 9 --brake 10
 uv run mlflow ui --backend-store-uri sqlite:///runs/mlflow/mlflow.db
 ```
 
-The tools switch the practice probe off, since rollouts use the `practice` phase.
+`run_laps` uses the CNN entry point when the archived source has it and the
+staged weights are for the CNN only. Otherwise it uses `driver:Drive`; pass
+`--entry-point` to override this choice.
+
+The rollout tools switch the practice probe off, since rollouts use the `practice` phase.
 The simulator camera is not the race's Godot camera, so DAgger frames come from a
 different renderer than the garage dataset.
 
