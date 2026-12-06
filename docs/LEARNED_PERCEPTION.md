@@ -9,9 +9,11 @@ learns the teachers' speed targets. Zandvoort stays out of training and tuning.
 ## Train
 
 ```sh
-# Modal L4; the app mounts the private inertia-dataset volume at /dataset
+# Modal L4; omit --run-id to generate a fresh ID, or choose an unused ID
 uv run modal run --detach -m inertia.training.modal_learned_perception \
-  --epochs 18 --run-id learned-perception-v2
+  --epochs 18
+
+# Retrieve the checkpoint used for the results below
 mkdir -p weights/learned-perception
 uv run modal volume get inertia-runs /learned-perception-v2/learned-perception.pt \
   weights/learned-perception/learned-perception.pt
