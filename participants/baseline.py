@@ -1,4 +1,8 @@
-"""Camera-only baseline: road-geometry planner, speed cap and a mandatory pit stop."""
+"""Camera-only driver: road-geometry planner or learned CNN, speed cap and a mandatory pit stop.
+
+`driver_config.json` in the weights directory selects the policy:
+  "policy": "cv" (default, hand-written planner) or "learned" (needs inertia.weights.npz).
+"""
 
 import json
 import math
@@ -9,7 +13,9 @@ from simulation.grand_prix.policy import Action, Observation
 
 from . import cv_planner
 
-DEFAULTS = {"speed_cap": 5.4, "lost_speed": 1.5}
+DEFAULTS = {"speed_cap": 5.4, "lost_speed": 1.5, "policy": "cv",
+            # Learned policy only: weight of the new steering value in an EMA, and max change per step.
+            "steer_ema": 0.5, "steer_rate": 0.25}
 
 
 class Driver:
@@ -17,17 +23,52 @@ class Driver:
         self.config = dict(DEFAULTS)
         self.planner = cv_planner.Driver()
         self.last_steer = 0.0
+        self.learned = None
 
     def load(self, weights_dir):
         if weights_dir is not None and (weights_dir / "driver_config.json").is_file():
             self.config.update(json.loads((weights_dir / "driver_config.json").read_text()))
-        # Warm the projection cache before the first timed action.
+        if self.config["policy"] == "learned":
+            from .learned_policy import LearnedPolicy  # warms itself up
+
+            if weights_dir is None:
+                raise FileNotFoundError("policy 'learned' needs a weights directory")
+            self.learned = LearnedPolicy(weights_dir)
+        elif self.config["policy"] != "cv":
+            raise ValueError(f"unknown policy {self.config['policy']!r}")
+        # Warm the projection cache before the first timed action (also the learned fallback).
         cv_planner._centerline(np.zeros((240, 320, 3), dtype=np.uint8))
 
     def choose_starting_tyre(self, race_info):
         return "medium"
 
     def drive(self, observation: Observation) -> Action:
+        result = self._drive_learned(observation) if self.learned is not None else None
+        if result is None:
+            result = self._drive_cv(observation)
+        steer, speed = result
+        situation = observation.situation
+        grip = getattr(situation, "grip_fraction", None)
+        if grip is not None:
+            speed *= math.sqrt(min(1.0, max(0.4, grip)))
+        speed = float(min(max(speed, self.config["lost_speed"]), self.config["speed_cap"]))
+        steer = float(min(max(steer, -0.4), 0.4))
+
+        pit, compound = self._pit(situation)
+        return Action(steer, speed, pit, compound)
+
+    def _drive_learned(self, observation):
+        steer, speed = self.learned.predict(observation.frame, observation.speed_mps)
+        if not (math.isfinite(steer) and math.isfinite(speed)):
+            return None  # fall back to the planner for this step
+        a = self.config["steer_ema"]
+        steer = a * steer + (1 - a) * self.last_steer
+        rate = self.config["steer_rate"]
+        steer = min(max(steer, self.last_steer - rate), self.last_steer + rate)
+        self.last_steer = steer
+        return steer, speed
+
+    def _drive_cv(self, observation):
         distances, _ = cv_planner._centerline(observation.frame)
         if len(distances):
             action = self.planner.drive(observation)
@@ -36,15 +77,7 @@ class Driver:
         else:
             # Never stop dead: the view would not change and the car would stay stuck.
             steer, speed = self.last_steer, self.config["lost_speed"]
-
-        situation = observation.situation
-        grip = getattr(situation, "grip_fraction", None)
-        if grip is not None:
-            speed *= math.sqrt(min(1.0, max(0.4, grip)))
-        speed = float(min(max(speed, self.config["lost_speed"]), self.config["speed_cap"]))
-
-        pit, compound = self._pit(situation)
-        return Action(float(steer), speed, pit, compound)
+        return steer, speed
 
     @staticmethod
     def _pit(situation):
