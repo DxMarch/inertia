@@ -1,7 +1,7 @@
 # The driver contract
 
 How the official runner calls our driver. Source: the template's
-[SUBMISSION.md](https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/b03340c80fa4426d79a4a534d29c8717a916f951/SUBMISSION.md).
+[SUBMISSION.md](https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/2e364bbd32500f60cd3b542bd6ce4cfd17fde282/SUBMISSION.md).
 
 ## Lifecycle
 
@@ -25,8 +25,10 @@ How the official runner calls our driver. Source: the template's
 | Environment | Python 3.12, PyTorch 2.6.0, NumPy; offline, no env vars, no secrets |
 | Repo trees | 100 MiB total, 25 MiB per file, 2,000 files (GitHub and Hugging Face each) |
 
-A missed deadline means the car misses that step. `load` may only read files
-inside `weights_dir`; any failure there fails the run.
+What a missed deadline costs is unclear: we have assumed the car only misses that
+step, but the template says a worker timeout closes its process. The local
+simulator enforces no time limits. `load` may only read files inside
+`weights_dir`; any failure there fails the run.
 
 ## Observation
 

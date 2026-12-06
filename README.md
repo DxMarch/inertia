@@ -6,7 +6,7 @@ See [docs/CHALLENGE.md](docs/CHALLENGE.md) for the event format, rounds and race
 
 The organizers' [contestant template](https://github.com/Zakee47/cognition-grand-prix-contestant-template)
 is inspiration only; we last checked it at commit
-`b03340c80fa4426d79a4a534d29c8717a916f951`.
+`2e364bbd32500f60cd3b542bd6ce4cfd17fde282`.
 
 ## Setup
 
