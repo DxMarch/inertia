@@ -97,9 +97,12 @@ treats these as distinct sanctions:
 The organizers' race simulator is private, so these are our guesses, to be checked
 against practice telemetry:
 
-- Tyre wear and grip use the compound specs and wear rate from
-  `inertia/strategy/tyre_strategy.py`. `--wear-scale` (default 10 ÷ laps) makes a short
-  race wear tyres as much as a 10-lap one.
+- Tyre grip uses the compound specs from `inertia/strategy/tyre_strategy.py` (unverified).
+  Wear per metre is the template's base rate (0.0005 under 8 laps, else 0.00022) × the
+  compound's wear rate × track degradation × a lateral-load factor of 1.337 + 0.238·min(1, κv²/4).
+  The factor and the short-race rate are fitted to the dataset's `race_traffic_tyrewear`
+  shards (R² 0.85, compound ratio soft/medium 1.55); the long-race rate is not checked.
+  `--wear-scale` (default 1) multiplies it.
 - Inside the pit window, a pending request takes the car into the pit lane at its entry
   (one or two stops). The lane runs along the pit building from the portal's venue data
   (`inertia/racesim/data/venues.json`, from the portal's circuit sources) with 6 m entry and

@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--qualifying-laps", type=int, default=0, help="solo timed laps per car to set the grid")
     parser.add_argument("--qualifying-deadline-ms", type=float, default=QUALIFYING_DEADLINE_MS, help="0 = off")
     parser.add_argument("--pit-window", type=int, nargs=2, default=None, help="first and last lap (default 2..laps-1)")
-    parser.add_argument("--wear-scale", type=float, default=None, help="tyre wear multiplier (default 10 / laps)")
+    parser.add_argument("--wear-scale", type=float, default=1.0, help="tyre wear multiplier (1 = the server's rate)")
     parser.add_argument("--deadline-ms", type=float, default=0.0, help="retire on the first slower action (0 = off)")
     parser.add_argument("--max-strikes", type=int, default=5, help="strikes before a black flag")
     parser.add_argument(
@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         max_strikes=args.max_strikes,
         random_look=not args.fixed_look,
         renderer=args.renderer,
-        wear_scale=args.wear_scale if args.wear_scale is not None else 10.0 / args.laps,
+        wear_scale=args.wear_scale,
         qualifying_laps=args.qualifying_laps,
         qualifying_deadline_ms=args.qualifying_deadline_ms,
         track_limit_penalty_threshold=args.track_limit_penalty_threshold,

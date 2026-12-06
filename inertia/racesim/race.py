@@ -37,7 +37,10 @@ from inertia.racesim.track import RaceTrack
 from inertia.racesim.venue import RAMP_M, pit_lane
 from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear
 
-WEAR_PER_M = 0.00022 * 1.35
+# Tyre wear per metre: the template's base rate (0.0005/m under 8 laps, else 0.00022/m) times a
+# lateral-load factor fitted to the dataset's race_traffic_tyrewear shards (mean ~1.39, template 1.35).
+WEAR_PER_M_SHORT, WEAR_PER_M_LONG, SHORT_RACE_LAPS = 0.0005, 0.00022, 8
+WEAR_LATERAL_BASE, WEAR_LATERAL_LOAD = 1.337, 0.238
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
 QUALIFYING_DEADLINE_MS = 100.0
@@ -377,9 +380,10 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     car.travelled += delta
     if delta > 0:
         k = abs(track.curvature[track.profile_index(car.station)]) * float(agent.state[3]) ** 2
-        load = 0.6 + 0.8 * min(1.0, k / 4.0)
+        load = WEAR_LATERAL_BASE + WEAR_LATERAL_LOAD * min(1.0, k / 4.0)
+        per_m = WEAR_PER_M_SHORT if config.laps < SHORT_RACE_LAPS else WEAR_PER_M_LONG
         rate = DEFAULT_COMPOUND_SPECS[car.compound]["wear_rate"] * config.track_degradation * config.wear_scale
-        car.wear = min(1.0, car.wear + delta * WEAR_PER_M * load * rate)
+        car.wear = min(1.0, car.wear + delta * per_m * load * rate)
         car.tyre_age_m += delta
     excess = max(wheel_track_excesses(pose[0], pose[1], pose[2], lambda x, y: _sl(g, x, y), g.width_at, agent.params))
     outside = excess > 1e-12
