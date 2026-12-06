@@ -46,14 +46,18 @@ class Policy(nn.Module):
         return torch.stack((raw[:, 0].tanh(), raw[:, 1].sigmoid()), dim=1)
 
 
-def read_split(root: Path, split: str) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+def split_shards(root: Path, split: str) -> tuple[tuple[Path, str, int], ...]:
     manifest = json.loads((root / "manifest.json").read_text())
     shard_names = manifest["split"][split]["shards"]
     shard_meta = {shard["path"]: shard for shard in manifest["shards"]}
-    shards = tuple(
+    return tuple(
         (root / "shards" / name, shard_meta[name]["renderer"], shard_meta[name]["frames"]) for name in shard_names
     )
-    return read_shards(shards, split)
+
+
+def shard_size(path: Path) -> int:
+    with np.load(path, allow_pickle=False) as data:
+        return len(data["actions"])
 
 
 def read_shards(
@@ -131,18 +135,23 @@ def fit(
     batch_size: int,
     seed: int,
     device: torch.device,
+    recovery_frames: int = 0,
+    recovery_repeats: int = 1,
 ) -> Policy:
-    if epochs < 1 or batch_size < 1:
-        raise ValueError("epochs and batch size must be positive")
+    if min(epochs, batch_size, recovery_repeats) < 1:
+        raise ValueError("epochs, batch size and recovery repeats must be positive")
     torch.manual_seed(seed)
     torch.set_num_threads(4)
     model = Policy()
     model.to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, epochs, eta_min=0.00005)
+    samples = torch.arange(len(frames))
+    if recovery_frames:
+        samples = torch.cat((samples, samples[-recovery_frames:].repeat(recovery_repeats - 1)))
     for epoch in range(epochs):
         loss_total = torch.zeros((), device=device)
-        for indices in torch.randperm(len(frames)).split(batch_size):
+        for indices in samples[torch.randperm(len(samples))].split(batch_size):
             batch, labels = augment(frames[indices].to(device), targets[indices].to(device))
             pred = model(batch, states[indices].to(device))
             losses = F.smooth_l1_loss(pred, labels, beta=0.1, reduction="none")
@@ -152,7 +161,7 @@ def fit(
             optimizer.step()
             loss_total += loss.detach() * len(indices)
         scheduler.step()
-        print(f"epoch {epoch + 1}/{epochs}: loss={loss_total.item() / len(frames):.5f}", flush=True)
+        print(f"epoch {epoch + 1}/{epochs}: loss={loss_total.item() / len(samples):.5f}", flush=True)
 
     return model
 
@@ -162,12 +171,39 @@ def export(model: Policy, output: Path) -> None:
     torch.jit.script(model.cpu().eval()).save(str(output / WEIGHTS_FILE))
 
 
-def train(root: Path, output: Path, epochs: int, batch_size: int, seed: int, device_name: str) -> None:
+def train(
+    root: Path,
+    output: Path,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+    device_name: str,
+    *,
+    recovery_dir: Path | None = None,
+    recovery_repeats: int = 1,
+) -> None:
     device = torch.device(device_name)
-    frames, states, targets, _ = read_split(root, "train")
-    model = fit(frames, states, targets, epochs=epochs, batch_size=batch_size, seed=seed, device=device)
+    recovery: tuple[tuple[Path, str, int], ...] = ()
+    if recovery_dir is not None:
+        recovery = tuple((path, "numpy", shard_size(path)) for path in sorted(recovery_dir.glob("*.npz")))
+        if not recovery:
+            raise ValueError(f"no recovery shards in {recovery_dir}")
+    recovery_frames = sum(size for _, _, size in recovery)
+    print(f"recovery frames: {recovery_frames} x {recovery_repeats}", flush=True)
+    frames, states, targets, _ = read_shards(split_shards(root, "train") + recovery, "train")
+    model = fit(
+        frames,
+        states,
+        targets,
+        epochs=epochs,
+        batch_size=batch_size,
+        seed=seed,
+        device=device,
+        recovery_frames=recovery_frames,
+        recovery_repeats=recovery_repeats,
+    )
     del frames, states, targets
-    metrics = evaluate(model, read_split(root, "test"), batch_size, device)
+    metrics = evaluate(model, read_shards(split_shards(root, "test"), "test"), batch_size, device)
     print(json.dumps(metrics, indent=2), flush=True)
     export(model, output)
     (output / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
@@ -181,8 +217,19 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--recovery-dir", type=Path)
+    parser.add_argument("--recovery-repeats", type=int, default=1)
     args = parser.parse_args()
-    train(args.dataset, args.output, args.epochs, args.batch_size, args.seed, args.device)
+    train(
+        args.dataset,
+        args.output,
+        args.epochs,
+        args.batch_size,
+        args.seed,
+        args.device,
+        recovery_dir=args.recovery_dir,
+        recovery_repeats=args.recovery_repeats,
+    )
 
 
 if __name__ == "__main__":
