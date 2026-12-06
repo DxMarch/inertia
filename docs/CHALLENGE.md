@@ -52,8 +52,9 @@ and its race runs live during the last pitch slot.
 ## What we have
 
 - **Training data:** the garage dataset (see [TRAINING.md](TRAINING.md)).
-- **Testing:** portal practice only. The organizers' simulator is private
-  because it contains the hidden tracks. They will release a public simulator
-  with the four public circuits.
+- **Testing:** local solo laps on the four public circuits with the public
+  simulator (different camera, no pits or opponents; see the
+  [README](../README.md#local-simulator)), and portal practice as the official check.
+  The full simulator stays private because it contains the hidden tracks.
 - **Compute:** no team GPU; train on Modal. Official runs get an H100, though the
   template's drivers run NumPy on CPU (see [DRIVER.md](DRIVER.md)).

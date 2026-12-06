@@ -70,5 +70,7 @@ uv run modal volume ls inertia-dataset /gp-dataset
 Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
 How to launch a training job will be documented with the Modal app itself.
 
-Until the organizers release their public simulator, we can't drive laps
-locally: evaluate offline on Zandvoort and on track in portal practice.
+Evaluate offline on Zandvoort, then drive local laps with the public simulator
+(see the [README](../README.md#local-simulator)). Its camera is 160×120, not the
+competition's 320×240 Godot view, so a model trained only on Godot frames may
+behave differently there.

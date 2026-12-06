@@ -16,6 +16,7 @@ dev = [
     "ruff",
     "mypy",
     "modal>=1.7.0",
+    "cognition-grand-prix-sim",
 ]
 # Training only: never needed by the submitted policy at inference time.
 train = [
@@ -31,6 +32,7 @@ package = false
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
+cognition-grand-prix-sim = { git = "https://github.com/Zakee47/cognition-grand-prix-sim", rev = "e91c1b4f0de0121402864c60c7b5cb87870888aa" }
 
 [[tool.uv.index]]
 name = "pytorch-cu124"
@@ -66,13 +68,14 @@ warn_redundant_casts = true
 warn_return_any = true
 no_implicit_optional = true
 
-# The organizers' scoring checkout is not installed yet. Once it is, delete this
-# override so mypy checks our use of Observation, Action and the rest.
-[[tool.mypy.overrides]]
-module = ["simulation.*"]
-ignore_missing_imports = true
 
 # Template starter code: imported but not type-checked.
 [[tool.mypy.overrides]]
 module = ["participants.*"]
 follow_imports = "skip"
+
+# The organizers' public simulator ships no py.typed marker; analyse it anyway so
+# mypy checks our use of Observation, Action and the rest.
+[[tool.mypy.overrides]]
+module = ["simulation.*", "f1tenth_gym.*"]
+follow_untyped_imports = true

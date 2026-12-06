@@ -41,7 +41,7 @@ uv run mypy                # type-check inertia/ and driver.py
 | `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`, `tools/`. |
 | `participants/` | The template's starter code, kept unchanged as reference. |
 | `docs/` | Our docs, listed below. |
-| `tests/` | The template's unit tests (need the organizers' simulator, see below). |
+| `tests/` | The template's unit tests (3 of 5 need the private simulator). |
 
 The official runner imports `driver:Drive`, `inertia` and `participants`
 directly from the repository root without installing anything, so there is no
@@ -59,14 +59,27 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
 
-## The organizers' simulator
+## Local simulator
 
-Most template modules and all template tests import `simulation.grand_prix.*`
-from the organizers' simulator. It is private because it contains the hidden
-tracks; the official servers provide it at run time, and a public version with
-the four public circuits is coming. Until then we train from the dataset and
-test on track only in portal practice.
+The organizers' public simulator (`cognition-grand-prix-sim`, pinned in the
+`dev` group) provides `simulation.grand_prix.*` locally and runs solo laps on
+the four public circuits:
 
-Mypy ignores the missing `simulation` package. Never add a folder named
+```sh
+uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
+uv run gp-sim lap --track spa --policy . --entry-point participants.cv_planner:Driver
+```
+
+It prints a JSON summary and exits zero only on a valid lap. Differences from
+the competition:
+
+- The camera is 160×120 CPU-rendered, not the 320×240 Godot view.
+- No pit stops, tyres or opponents; solo laps only.
+- Local lap times are not competition results. Portal practice is still the
+  official check before each lock.
+
+The full simulator stays private because it holds the hidden tracks, so the
+template modules for data generation, submission checks and the runner (and 3
+of the 5 template tests) still can't run. Never add a folder named
 `simulation/` at the repo root: it would shadow the real package on the
 official servers.

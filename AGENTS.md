@@ -15,9 +15,12 @@ keeping, but never edit it without the team's explicit approval.
   Run everything with `uv run`. Don't use pip, venv or requirements.txt.
 - Python 3.12 and PyTorch 2.6.0 match the official worker image. Don't change
   these pins without a reason.
-- The organizers' simulator is private (it holds the hidden tracks). A public
-  simulator with the four public circuits is coming; until then, use the
-  dataset and portal practice. Never create a `simulation/` folder at the repo root.
+- `simulation.grand_prix.*` comes from the organizers' public simulator
+  (`cognition-grand-prix-sim`, dev group). Run solo laps with
+  `uv run gp-sim lap --track <circuit> --policy . --weights-dir <dir>`. Its camera
+  is 160×120 (not the race's 320×240) and it has no pits, tyres or opponents;
+  portal practice is still the official check. Never create a `simulation/`
+  folder at the repo root.
 - There is no team GPU: run training on Modal.
 
 ## Repository layout
