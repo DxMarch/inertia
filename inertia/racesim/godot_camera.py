@@ -9,13 +9,14 @@ works on a GPU or on CPU through Mesa's llvmpipe; without a display it runs unde
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import os
 import shutil
+import signal
 import socket
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,7 +39,7 @@ LINE_WIDTH_M = 0.047  # fitted to the band's width in the dataset's onboard fram
 # value-noise frequency per texel). Gravel is ~2 cm stones; the road has the dataset's ~0.5 m blotches.
 GRAVEL_SPECKLE = (5.0, 0.6, 0.9)
 ROAD_MOTTLE = (12.0, 0.55, 0.12)
-SCENE_VERSION = 19  # bump when build_scene changes, to refresh cached scenes
+SCENE_VERSION = 22  # bump when build_scene changes, to refresh cached scenes
 # The dataset's onboard frames show grass right past the edge band, without the map's kerbs and
 # run-off (see docs/IDEAS.md).
 KERBS_AND_RUNOFF = False
@@ -172,7 +173,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         progress = (k + 0.5) * step
         blend = lane_blend(lane, progress)
         road = float(g.width_at(s0 % g.length_m)[edge])
-        outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
+        outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3 * blend  # tapers into the road
         surface.quad(
             at(s0, lane_side * road, 0.008),
             at(s1, lane_side * road, 0.008),
@@ -244,9 +245,14 @@ class GodotCamera:
     _sock: socket.socket | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        cache = Path(tempfile.gettempdir()) / "inertia-racesim"
-        cache.mkdir(exist_ok=True)
-        scene = cache / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}.json"
+        # A per-user cache (not the shared temp dir), keyed by the circuit's geometry as well as its name.
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "inertia" / "racesim"
+        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if cache.is_symlink() or cache.stat().st_uid != os.getuid():
+            raise PermissionError(f"refusing scene cache {cache}: not a directory owned by this user")
+        digest = hashlib.sha1(np.ascontiguousarray(self.track.assets.centerline_widths).tobytes()).hexdigest()[:10]
+        key = f"{self.track.name}-{digest}"
+        scene = cache / f"{key}-{self.seed}-v{SCENE_VERSION}.json"
         if not scene.exists():
             payload = {
                 "meshes": build_scene(self.track, self.seed),
@@ -266,10 +272,7 @@ class GodotCamera:
                 cam_height=self.cam_height,
                 pitch_deg=self.pitch_deg,
             )
-            scene = (
-                cache
-                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.hfov_deg}.json"
-            )
+            scene = cache / f"{key}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.hfov_deg}.json"
             scene.write_text(json.dumps(payload))
         port = self.port or _free_port()
         command = [
@@ -286,7 +289,13 @@ class GodotCamera:
         ]
         if not os.environ.get("DISPLAY"):
             command = ["xvfb-run", "-a", "-s", "-screen 0 640x480x24", *command]
-        self._process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._process = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            preexec_fn=_die_with_parent,
+        )
         deadline = time.monotonic() + 120
         while True:
             try:
@@ -338,11 +347,25 @@ class GodotCamera:
             self._sock.close()
             self._sock = None
         if self._process is not None:
-            self._process.terminate()
+            try:  # Godot, and xvfb-run with its virtual display when headless, share one process group
+                self._process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(self._process.pid, signal.SIGTERM)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self._process.wait(timeout=5)
             self._process = None
 
     def __del__(self) -> None:
         self.close()
+
+
+def _die_with_parent() -> None:
+    """In the renderer's own session, still stop it if the race process is killed (Linux)."""
+    with contextlib.suppress(OSError, AttributeError):
+        import ctypes
+
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
 
 
 def _free_port() -> int:

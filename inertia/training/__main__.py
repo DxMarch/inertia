@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> None:
     train = commands.add_parser("train")
     train.add_argument("policy")
     train.add_argument("--seed", type=int, default=0)
-    train.add_argument("--gpu", help="Modal GPU type (e.g. A10G); omit for CPU")
+    train.add_argument("--gpu", help="Modal GPU type (default: L4)")
     train.add_argument("--resume-actor", type=Path, help="local residual PPO actor checkpoint")
     train.add_argument("--learned-base", type=Path, help="PR #17 checkpoint file for learned-residual-ppo")
     commands.add_parser("list")
@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> None:
     benchmark.add_argument("--policy", action="append", help="rank only this policy's artifacts; repeatable")
     mode = benchmark.add_mutually_exclusive_group()
     mode.add_argument("--offline-only", action="store_true", help="skip simulator evaluation")
-    mode.add_argument("--race", action="store_true", help="run three-lap races against three medium opponents")
+    mode.add_argument("--race", action="store_true", help="run three-lap races against three bot opponents")
     benchmark.add_argument("--cutoff", type=positive_seconds, help="simulated seconds per solo lap or race")
     benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
     benchmark.add_argument("--race-leaderboard", type=Path, help="also run multi-car races and write their leaderboard")
@@ -76,12 +76,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.backend == "modal":
             import modal
 
-            from inertia.training.modal_app import app, train_remote
+            from inertia.training.modal_app import DEFAULT_GPU, app, train_remote
 
             with modal.enable_output(), app.run():
                 resume_actor = args.resume_actor.read_bytes() if args.resume_actor is not None else None
                 learned_base = args.learned_base.read_bytes() if args.learned_base is not None else None
-                record = train_remote.with_options(gpu=args.gpu).remote(
+                record = train_remote.with_options(gpu=args.gpu or DEFAULT_GPU).remote(
                     args.policy, args.plugin, args.seed, resume_actor, learned_base
                 )
         else:

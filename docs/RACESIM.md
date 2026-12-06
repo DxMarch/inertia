@@ -4,7 +4,7 @@ A local race that looks and behaves more like the competition than a solo practi
 
 ```sh
 uv run python -m inertia.racesim --track spa --policy . [--weights-dir <weights folder>] \
-    [--laps 3] [--opponents 3] [--grid-slot 3] [--video race.mp4]
+    [--laps 3] [--opponents 6] [--grid-slot 3] [--video race.mp4]
 # race copies of another driver (ours, an older checkpoint, a teacher) instead of scripted cars
 uv run python -m inertia.racesim --track spa --policy . --opponent-policy <dir> \
     [--opponent-entry-point driver:Drive] [--opponent-weights-dir <dir>]
@@ -48,7 +48,7 @@ writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, 
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
 | Cars | Ours only | Ours only (radar slots invalid, position 1) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
-| Sporting rules | Track limits per lap | Qualifying laps, track-limit time penalty and GP1 black flag |
+| Sporting rules | Track limits per lap | Qualifying laps and GP2 race penalties, black flags and retirements |
 | Damage | None | Wall hits add damage, which costs grip |
 | Latency | None | p50, p99, max, steps over 25 ms (target) and over 50 ms (race limit) |
 
@@ -112,9 +112,7 @@ approximations, not measured server behavior.
 
 The [participant tutorial](https://cognition-grand-prix.vercel.app/tutorial#step-format)
 says “qualifying breach invalidates lap; 3 race breaches incur a penalty.” The
-organizers' GP1 rerun report separately described a black flag after five strikes
-for track limits or collisions, including contact with a retired car. The sim
-treats these as distinct sanctions:
+sim applies the GP2 rerun's race rules as follows:
 
 - **Time penalty:** the third track-limit excursion adds one time penalty to the
   finish time used for classification. The tutorial does not specify the sanction
@@ -122,31 +120,33 @@ treats these as distinct sanctions:
   Change it with `--track-limit-penalty-s` or set a different threshold with
   `--track-limit-penalty-threshold` (0 disables it). Results give both raw
   `race_time_s` and `adjusted_race_time_s`, plus `penalty_s`.
-- **Black flag:** every track-limit excursion (all four wheels past the white
-  line) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the
-  car, regardless of any time penalty. Car contacts are strikes too: the fifth strike of any
-  kind disqualifies the car, as in the GP1 judged report (2 contacts and 3 track-limit breaches
-  were a DSQ).
-- **Contact penalty:** each new car contact adds 5 s (`--contact-penalty-s`), as in the GP1
-  judged report (`contact_penalty_s=10.0` for 2 contacts). Touching the same car again within
-  1 s is the same incident.
-- **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
-  Local timing isn't the race's hardware, so it is off by default; the summary always counts
-  steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
-- **Retired cars:** cleared from the track by default; `--keep-retired` leaves them parked
-  where they stopped as static obstacles, as in the GP1 rerun. Hitting one counts as a strike
-  for the active car.
+- **Black flag:** five combined track-limit and wall strikes (`--max-strikes`, default 5)
+  or three at-fault car contacts disqualify the car. Results report the three counts separately.
+- **Contact penalty:** only the car at fault receives 5 s (`--contact-penalty-s`), and the lap
+  still counts. No penalty applies in the first 5 s of lap 1, when either car is below 0.25 m/s,
+  or when the pair has already been penalized within 5 s. The sim assigns fault to the car
+  moving more toward the other along the impact direction; when nearly tied it uses the
+  trailing car, and a symmetric incident has no fault.
+- **Deadline:** late actions are discarded. With `--deadline-ms 50`, up to two isolated
+  misses are allowed; two back-to-back misses or a third miss retire the car as `timeout`.
+  Local enforcement is off by default. Timing stats still count steps over 25 ms and 50 ms.
+- **Retirement:** below 0.25 m/s for 20 continuous seconds after lights-out causes a
+  `stalled` DNF, not a black flag. Reaching the speed threshold or entering a server-driven
+  pit phase resets the timer. Retired cars are removed from traffic and all driver cameras
+  even if the legacy `--keep-retired` flag is passed. Broadcast callbacks still receive them.
+- **Results:** the JSON summary contains each car's `contacts`, `penalties`,
+  `late_reply_events` and `retired_reason`. Event timestamps use the race clock; lights-out
+  is tick zero. The ego car's details also appear at the top level.
 
 ## Opponents
 
-Scripted cars follow the centreline at a random lateral offset with their own top speed
-(`--opponent-speeds`, default 4.6, 4.8 and 5.0 m/s) and a grip-limited speed profile, and
-pit once near their compound's wear cliff, onto a compound from the tyre model. Noise makes
-them imperfect: steering jitter, a slowly wandering line, ±3% pace from lap to lap and about
-one mistake every three laps (a lock-up or running wide); `--no-opponent-noise` turns it off.
-They brake to keep 0.35 s (plus 0.25 m) behind a car directly ahead, and never pass.
+Scripted cars are F1-game-style bots: one skill level with a per-car spread, a
+minimum-curvature racing line, passing, defending, avoiding other cars and recovery, and a pit
+stop near their compound's wear cliff onto a compound from the tyre model. Noise makes them
+imperfect (steering jitter, a wandering line, lap-to-lap pace and occasional mistakes);
+`--no-opponent-noise` turns it off. See docs/RACE_BOTS.md.
 With `--opponent-policy` every opponent is a separate instance of that driver, with its own
-camera and observations. `--difficulty` sets the bots' skill (docs/RACE_BOTS.md).
+camera and observations.
 
 ## Approximations
 
@@ -159,11 +159,13 @@ against practice telemetry:
   The factor and the short-race rate are fitted to the dataset's `race_traffic_tyrewear`
   shards (R² 0.85, compound ratio soft/medium 1.55); the long-race rate is not checked.
   `--wear-scale` (default 1) multiplies it.
-- Pit stops copy a real stop in the server's GP1 practice telemetry at Silverstone
+- Pit stops copy real stops in the server's GP1 practice telemetry at Silverstone and Spa
   (`inertia/racesim/pit.py`). A request stays pending, with `pit_status` still `not_required`,
-  until the car passes the approach station inside the pit window (Silverstone 84 m, measured;
-  Spielberg 120 m, Spa 134 m and Zandvoort 82 m, where the dataset's limiter starts; else 30% of
-  the lap). Then:
+  until the car passes the approach station inside the pit window (Silverstone 84 m and Spa
+  122 m, measured; Spielberg 107.5 m and Zandvoort 69.5 m, 12.5 m before where the dataset's
+  limiter starts, as at the measured two). Other circuits follow the measured stops' pattern, an
+  assumption: the lane ends 4.5 m before the end of the first straight of at least 40 m after the
+  first 15% of the lap (30% of the lap if there is none). Then:
 
   | `pit_status` | Who drives | Distance | Time |
   |---|---|---|---|
@@ -175,12 +177,12 @@ against practice telemetry:
   | `complete` | Driver again, leaving at 4.5 m/s | | |
 
   The policy keeps getting observations throughout, and from `entering` to `merging` its
-  actions are ignored. The lane is on the right, as at Silverstone, and is drawn in lilac.
-- Contact between cars is an impact between equal-mass bodies: overlapping cars are pushed
-  apart, the closing speed is exchanged with a restitution of 0.2 (sideways motion is
-  scrubbed), and each impact faster than 0.5 m/s (not a car leaning on another) adds 4% damage
-  per m/s of closing speed to both cars, so a 5 m/s hit matches a wall hit's 20%. A retired car
-  left on track is a static obstacle: it never moves, and the car hitting it takes the whole
-  impact. The organizers' damage model is unknown.
+  actions are ignored. The lane is on the right, as at Silverstone and Spa, along the end of a
+  straight, and is drawn in lilac. A lane that would end in a bend too tight to run inside starts
+  earlier (only possible at unmeasured circuits).
+- Contact between cars matches the server's GP4 race telemetry: cars keep their speed and
+  heading and pass through each other, and each incident (the moment two cars start to overlap)
+  adds 0.0213% damage per m/s of closing speed to both cars (a 2.19 m/s hit added 0.046% wheel
+  damage on the server). Fault, penalties and strikes are judged per incident as before.
 - A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
   model is unknown.

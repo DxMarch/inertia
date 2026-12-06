@@ -1,7 +1,7 @@
 """Race our driver locally against map-aware opponents with the Godot-style camera.
 
     uv run python -m inertia.racesim --track spielberg --policy . [--weights-dir DIR] [--laps 3]
-        [--opponents 3] [--grid-slot 3] [--video race.mp4] [--deadline-ms 0]
+        [--opponents 6] [--grid-slot 3] [--video race.mp4] [--deadline-ms 0]
         [--opponent-policy DIR [--opponent-entry-point driver:Drive] [--opponent-weights-dir DIR]]
 
 Opponents are noisy scripted cars unless `--opponent-policy` names a driver to race against
@@ -17,7 +17,6 @@ from pathlib import Path
 import cv2
 
 from inertia.racesim.circuits import circuit_name, circuit_names
-from inertia.racesim.expert import DIFFICULTIES
 from inertia.racesim.policies import load_policy
 from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
 
@@ -29,21 +28,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--entry-point", default="driver:Drive")
     parser.add_argument("--weights-dir", type=Path)
     parser.add_argument("--laps", type=int, default=3)
-    parser.add_argument("--opponents", type=int, default=3)
+    parser.add_argument("--opponents", type=int, default=6)
     parser.add_argument("--grid-slot", type=int, default=3)
     parser.add_argument("--qualifying-laps", type=int, default=0, help="solo timed laps per car to set the grid")
     parser.add_argument("--qualifying-deadline-ms", type=float, default=QUALIFYING_DEADLINE_MS, help="0 = off")
-    parser.add_argument("--difficulty", choices=list(DIFFICULTIES), default="medium", help="scripted bots' skill")
     parser.add_argument("--pit-window", type=int, nargs=2, default=None, help="first and last lap (default 2..laps-1)")
     parser.add_argument("--wear-scale", type=float, default=1.0, help="tyre wear multiplier (1 = the server's rate)")
-    parser.add_argument("--deadline-ms", type=float, default=0.0, help="retire on the first slower action (0 = off)")
-    parser.add_argument("--max-strikes", type=int, default=5, help="the strike that disqualifies (black flag)")
+    parser.add_argument("--deadline-ms", type=float, default=0.0, help="race reply limit (0 = off; 50 for GP2)")
+    parser.add_argument(
+        "--max-strikes", type=int, default=5, help="combined track-limit and wall strikes before a black flag"
+    )
     parser.add_argument(
         "--track-limit-penalty-threshold", type=int, default=3, help="breaches before a penalty (0 = off)"
     )
     parser.add_argument("--track-limit-penalty-s", type=float, default=5.0, help="time penalty added to classification")
-    parser.add_argument("--contact-penalty-s", type=float, default=5.0, help="time penalty per car contact")
-    parser.add_argument("--keep-retired", action="store_true", help="retired cars stay on track as obstacles")
+    parser.add_argument("--contact-penalty-s", type=float, default=5.0, help="time penalty per at-fault contact")
+    parser.add_argument("--keep-retired", action="store_true", help="legacy option; retired cars are always cleared")
     parser.add_argument("--opponent-policy", type=Path, help="race copies of this driver instead of scripted cars")
     parser.add_argument("--opponent-entry-point", default="driver:Drive")
     parser.add_argument("--opponent-weights-dir", type=Path)
@@ -70,14 +70,14 @@ def main(argv: list[str] | None = None) -> int:
         def opponent_factory():
             return load_policy(args.opponent_policy, args.opponent_entry_point, args.opponent_weights_dir)
 
-    default_window = (max(1, min(2, args.laps - 1)), max(1, args.laps - 1))
+    # Laps 2..laps-1; races under 3 laps keep every lap open, so a stop is always possible.
+    default_window = (2, args.laps - 1) if args.laps >= 3 else (1, args.laps)
     config = RaceConfig(
         track=args.track,
         laps=args.laps,
         opponents=args.opponents,
         grid_slot=args.grid_slot,
         seed=args.seed,
-        difficulty=args.difficulty,
         pit_window=tuple(args.pit_window) if args.pit_window else default_window,
         deadline_ms=args.deadline_ms,
         max_strikes=args.max_strikes,

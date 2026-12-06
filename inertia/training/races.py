@@ -86,7 +86,6 @@ def run_race(job: RaceJob, spec: PolicySpec, weights: Path) -> RaceResult:
         laps=3,
         opponents=3,
         grid_slot=3,
-        difficulty="medium",
         renderer="numpy",
         pit_window=(2, 2),
         max_strikes=5,
@@ -111,9 +110,6 @@ def run_race(job: RaceJob, spec: PolicySpec, weights: Path) -> RaceResult:
 def summarize_race(job: RaceJob, result: dict[str, Any]) -> RaceResult:
     track_limits = result["track_limit_strikes"]
     penalty_s = result["penalty_s"]
-    # The simulator groups wall hits with contacts but charges contact time only for car-to-car contact.
-    limit_penalty = LIMIT_PENALTY_S if track_limits >= LIMIT_PENALTY_THRESHOLD else 0.0
-    contacts = round((penalty_s - limit_penalty) / CONTACT_PENALTY_S)
     return RaceResult(
         job=job,
         position=result["position"],
@@ -125,8 +121,8 @@ def summarize_race(job: RaceJob, result: dict[str, Any]) -> RaceResult:
         laps_completed=result["laps_completed"],
         strikes=result["strikes"],
         track_limit_strikes=track_limits,
-        wall_hits=result["contact_strikes"] - contacts,
-        contacts=contacts,
+        wall_hits=result["wall_strikes"],
+        contacts=result["contact_strikes"],
         penalty_s=penalty_s,
         stops=result["stops"],
         scores=result["scores"],

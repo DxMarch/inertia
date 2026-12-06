@@ -4,9 +4,9 @@ import hashlib
 from pathlib import Path
 
 SIM_TAG, SIM_COMMIT, SIM_DIGEST = (
-    "rl-sim-multicar-2026-12-06-v5",
-    "0465daf8461033d2e48522de726c1a49a482201c",
-    "95da5c381a1cbd80b5236a871c10448800efb8836bb7343b98c4902bd6fe3dcf",
+    "rl-sim-botai-2026-12-06",
+    "d2c29d7db6a6e9a5498a56855fc9150a300d3e3b",
+    "ec515d40bf1c97930db68227138af109d6e59e08d5d044804895d53c813a4b3d",
 )
 SIM_ROOT = Path(__file__).resolve().parents[1] / "racesim"
 

@@ -1,41 +1,50 @@
-# Race bots (parked feature)
+# Race bots
 
-Smarter scripted opponents for `inertia.racesim`, split out of the simulator PR so that
-PR stays focused on recreating the server's race. Work on this later.
+Scripted opponents for `inertia.racesim`, like the AI of an F1 game: one level that recovers
+from mistakes, tries to pass, and avoids the player and each other.
 
 ## What's here
 
-- `inertia/racesim/expert.py`: `Skill` and `DIFFICULTIES` (`easy`, `medium`, `hard`,
-  `expert`), `racing_line()` (minimum-curvature elastic band inside the track edges, out
-  to the first kerb band for expert), `Traffic` and the traffic logic in `Expert._traffic`.
-- `inertia/racesim/race.py`: builds each bot from `--difficulty`, passes it the other cars
+- `inertia/racesim/expert.py`: `Skill` and `BOT_SKILL`, `racing_line()` (minimum-curvature
+  line inside the track edges), `Traffic` and the traffic logic in `Expert._traffic`.
+- `inertia/racesim/race.py`: builds each bot from `BOT_SKILL`, passes it the other cars
   as `Traffic` (track gap, lateral offset, speed) every control tick, and `_bot_pit` picks
   the stop from tyre wear and `choose_pit_compound`.
-- `--difficulty` on `python -m inertia.racesim`.
 
-| | Line | Top speed | Corner grip | Noise | Traffic |
-| --- | --- | --- | --- | --- | --- |
-| easy | centreline | 4.2 m/s | 3 m/s² | high, frequent mistakes | follows |
-| medium | halfway to the racing line | 5.0 m/s | 4 m/s² | moderate | follows, passes |
-| hard | racing line inside the white lines | 6.0 m/s | 5 m/s² | low | follows, passes, defends |
-| expert | racing line using the kerbs (two wheels over) | 7.0 m/s | 6 m/s² | very low | follows, passes, defends |
+The bots drive a minimum-curvature racing line inside the white lines: wide before a corner,
+the apex in the middle, wide again on the exit. Top speed is 6.0 m/s, corner grip 5 m/s²,
+braking 6 m/s². Each bot's top speed, grip and braking get their own spread (4% standard
+deviation, clipped to ±10%, seeded per car), plus a little noise in steering, speed and line, so
+the field spreads out instead of driving identically.
 
 Traffic behaviour: brake to keep a speed-dependent gap (0.3 m + 0.35 s) to a car on the
-current or planned line, drop below its speed when nearly touching, step out to the side
-with more room on straights to pass, keep a car's width from a car alongside, and drift to
-the inside of the next corner when a faster car is close behind.
+current or planned line, planning on its corner speed rather than its current speed, and stop
+behind it when within that gap. Bots pick a passing side once, with room for a
+car beside the one they pass (down the inside under braking), and keep it until
+they are clear. A car level with a bot, or with its nose up to the bot's rear wheels, is a hard
+limit: the bot stays on its own side of it, 0.55 m centre to centre (a car's width plus room for
+yaw), even if that keeps it wide off the road, and drops back if squeezed between two cars. Bots
+move across the road at no more than 1.6 m/s for traffic, so they never swerve. Bots drift to the
+inside of the next corner when a faster car is close behind. Cars within 3 m are seen where they
+are, in the bot's own frame, since track gaps bend around a hairpin surveyed as a sharp kink;
+track order still decides who is ahead, so two bots never wait for each other.
 
-## Status (Spielberg, 4 bots + our CNN, 40–60 s)
+Recovery: a bot pointing more than 1.2 rad away from the road (a spin or a wall hit) crawls back
+at 1.5 m/s, stops to let a faster car within 3 m behind go by, and races again once back on the
+road within 0.5 rad. The road direction is checked over several chords (1 m either side, 3 m
+ahead, 3 m either side), so a car mid-turn in a hairpin surveyed as a kink (Spielberg turn 1)
+doesn't look spun. A bot off the road but pointing the right way rejoins at up to 3 m/s.
 
-- After the "planned line" and "alongside" fixes, hard and medium bots had no contacts
-  with each other; before them, two hard bots touched nose-to-tail about 20 times a lap.
-- Expert bots still touched twice at the start (cars 1 and 2, 0.65 m apart at t = 5.8 s).
-- `/tmp/diag.py`-style check: run a race with `on_tick` and print every new
-  `contact_strikes` with the nearest car and its distance.
+Contact: as on the server, cars pass through each other without a push or speed change; each
+incident is judged for fault and adds a little damage (see [RACESIM.md](RACESIM.md)).
+
+## Status (7 cars, 2 laps)
+
+One seed each on Budapest, Catalunya, Silverstone, Spa and Zandvoort plus three Spielberg seeds:
+0 to 2 contacts per race, mostly in Spielberg's turn 1 on lap 1. Check: run a race with
+`on_tick` and print every new entry in `car.contacts` with both cars' recent state.
 
 ## Next
 
-1. Tune expert on all four circuits; check the racing line never puts four wheels out.
-2. Start-of-race behaviour: grid launch spacing and turn-1 pile-ups.
-3. Passing under braking, not only on straights; yielding when a pass is lost.
-4. Clips of bot racing for review (chase view + onboard).
+1. Check the racing line never puts four wheels out on all circuits.
+2. Fewer touches in tight first-lap hairpins.

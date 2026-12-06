@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 
 from inertia.racesim import circuits
-from inertia.racesim.pit import pit_lane
+from inertia.racesim.pit import _straight_approach, pit_lane
 from inertia.racesim.race import _sl
 from inertia.racesim.track import RaceTrack
 
@@ -43,7 +43,9 @@ class AddedCircuitTest(unittest.TestCase):
             x, y = np.array([bx, by]) + along  # 1 m along the other section: road, but off ours
             self.assertAlmostEqual(_sl(g, x, y, g.project(x, y).segment_index)[1], 0.0, delta=0.05)
             self.assertGreater(abs(_sl(g, x, y, 0)[1]), g.width_at(0.0)[1])
-            self.assertAlmostEqual(pit_lane(RaceTrack.load("Eight")).approach_s, 0.3 * g.length_m)
+            eight = RaceTrack.load("Eight")
+            lane = pit_lane(eight)  # placed by the measured stops' pattern, not by name
+            self.assertAlmostEqual(lane.approach_s, _straight_approach(eight, lane.length_m))
 
     def test_bundled_names_cannot_be_overwritten(self) -> None:
         with self.assertRaises(ValueError):
