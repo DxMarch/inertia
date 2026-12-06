@@ -136,7 +136,8 @@ def fit(
         raise ValueError("epochs and batch size must be positive")
     torch.manual_seed(seed)
     torch.set_num_threads(4)
-    model = Policy().to(device)
+    model = Policy()
+    model.to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, epochs, eta_min=0.00005)
     for epoch in range(epochs):
