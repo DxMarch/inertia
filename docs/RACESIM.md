@@ -71,6 +71,22 @@ manual grid order to break ties. The JSON `qualifying` array shows each entrant'
 laps, validity, best time and grid position. This is a single qualifying session,
 not the portal's full Q1/Q2/Q3 elimination format.
 
+## Standing start
+
+The grid has two columns, pole on the left, with 1.6 m between rows, a 0.1 m
+stagger within each row, and each column 0.4 m off centre. Pole starts 0.75 m
+behind the line. These dimensions are estimates from the GP1 replay's opening
+aerial shot.
+
+Five red lights come on one per second, then all go out together after a seeded
+0.5–1.5 s hold. The race clock starts at lights out; policies receive normal
+observations on the grid, but their actions cannot move the cars until lights
+out. `--video` shows the lights over the onboard footage without drawing them
+into policy observations. Scripted cars get separate seeded reaction delays
+of 0.15–0.35 s (at 20 Hz); policy cars get no added delay. The replay starts at
+launch, so the countdown, release timing, and pre-start policy calls are local
+approximations, not measured server behavior.
+
 ## Race rules
 
 The [participant tutorial](https://cognition-grand-prix.vercel.app/tutorial#step-format)

@@ -1,7 +1,10 @@
 import unittest
 
+import numpy as np
+
 from inertia.contract import Action, Observation
-from inertia.racesim.race import RaceConfig, run_race
+from inertia.racesim.race import CONTROL_HZ, RaceConfig, run_race
+from inertia.racesim.track import RaceTrack
 
 
 class SlowDriver:
@@ -33,6 +36,45 @@ class RaceTest(unittest.TestCase):
         self.assertFalse(result["finished"])
         self.assertFalse(result["scores"])  # no pit stop
 
+    def test_standing_grid_and_lights_out(self):
+        driver = SlowDriver()
+        config = RaceConfig(grid_slot=2, seed=0, cutoff_s=0.6, random_look=False)
+        lights: list[int] = []
+        poses: list[np.ndarray] = []
+
+        def capture(tick, cars, positions):
+            poses.append(positions.copy())
+
+        result = run_race(driver, config, on_tick=capture, on_start_lights=lights.append)
+
+        geometry = RaceTrack.load(config.track).geometry
+        expected = np.array(
+            [geometry.point_at(s, offset) for s, offset in ((-0.75, 0.4), (-0.85, -0.4), (-2.35, 0.4), (-2.45, -0.4))],
+        )
+        np.testing.assert_allclose(poses[0][:, :2], expected[:, :2])
+        yaw_error = (poses[0][:, 2] - expected[:, 2] + np.pi) % (2 * np.pi) - np.pi
+        np.testing.assert_allclose(yaw_error, 0.0, atol=1e-6)
+        self.assertEqual(driver.observations[0].situation.position, 3)
+        lights_out = len(lights) - 1
+        one_second = int(CONTROL_HZ)
+        self.assertEqual(lights[: 4 * one_second], [count for count in range(1, 5) for _ in range(one_second)])
+        self.assertEqual(lights[4 * one_second : lights_out], [5] * (lights_out - 4 * one_second))
+        self.assertGreaterEqual(lights_out, 4.5 * CONTROL_HZ)
+        self.assertLessEqual(lights_out, 5.5 * CONTROL_HZ)
+        self.assertEqual(lights[-1], 0)
+        for pose, observation in zip(poses[: lights_out + 1], driver.observations, strict=False):
+            np.testing.assert_array_equal(pose, poses[0])
+            self.assertEqual(observation.speed_mps, 0.0)
+        first_motion = [
+            next(tick for tick, pose in enumerate(poses) if np.linalg.norm(pose[car, :2] - poses[0][car, :2]) > 1e-6)
+            for car in range(4)
+        ]
+        self.assertEqual(first_motion[2], lights_out + 1)
+        reaction_ticks = {first_motion[car] - first_motion[2] for car in (0, 1, 3)}
+        self.assertGreater(len(reaction_ticks), 1)
+        self.assertTrue(all(3 <= ticks <= 7 for ticks in reaction_ticks))
+        self.assertAlmostEqual(result["sim_time_s"], config.cutoff_s, delta=0.02)
+
 
 class PolicyOpponentTest(unittest.TestCase):
     def test_every_policy_car_gets_its_own_observations(self):
@@ -46,6 +88,18 @@ class PolicyOpponentTest(unittest.TestCase):
         self.assertEqual(len(made), 3)
         self.assertTrue(all(driver.observations for driver in made))
         self.assertIn("opponent_latency_ms", result)
+        self.assertTrue(all(row["policy"] for row in result["classification"]))
+
+    def test_policy_opponents_launch_at_lights_out(self):
+        drivers = [SlowDriver(), SlowDriver()]
+        result = run_race(
+            drivers[0],
+            RaceConfig(opponents=1, cutoff_s=0.2, start_light_count=1, start_hold_s=(0.1, 0.1)),
+            opponent_factory=lambda: drivers[1],
+        )
+        for driver in drivers:
+            first_motion = next(obs.tick for obs in driver.observations if obs.speed_mps > 0)
+            self.assertEqual(first_motion, 3)  # two red ticks, lights out, then motion on the next tick
         self.assertTrue(all(row["policy"] for row in result["classification"]))
 
 

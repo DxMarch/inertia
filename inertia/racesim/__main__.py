@@ -94,13 +94,32 @@ def main(argv: list[str] | None = None) -> int:
     if args.video:
         writer = cv2.VideoWriter(str(args.video), cv2.VideoWriter.fourcc(*"mp4v"), 20, (320, 240))
 
+    lights = 0
+
+    def show_start_lights(count: int) -> None:
+        nonlocal lights
+        lights = count
+
     def record(tick, frame, observation, action) -> None:
         if writer is not None:
-            writer.write(frame[:, :, ::-1])
+            bgr = frame[:, :, ::-1]
+            if lights:
+                bgr = bgr.copy()
+                left = bgr.shape[1] // 2 - 8 * (config.start_light_count - 1)
+                for i in range(config.start_light_count):
+                    center = (left + 16 * i, 16)
+                    cv2.circle(bgr, center, 7, (15, 15, 15), -1, cv2.LINE_AA)
+                    cv2.circle(bgr, center, 5, (35, 35, 255) if i < lights else (55, 55, 55), -1, cv2.LINE_AA)
+            writer.write(bgr)
 
     try:
         result = run_race(
-            owner, config, opponent_factory=opponent_factory, qualifying_driver_factory=owner_factory, on_frame=record
+            owner,
+            config,
+            opponent_factory=opponent_factory,
+            qualifying_driver_factory=owner_factory,
+            on_frame=record,
+            on_start_lights=show_start_lights,
         )
     finally:
         if writer is not None:
