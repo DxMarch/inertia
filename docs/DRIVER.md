@@ -6,8 +6,8 @@ How the official runner calls our driver. Source: the template's
 ## Lifecycle
 
 1. The runner imports `Drive` from `driver.py` at the repo root. Our `Drive` is
-   `inertia.driver.Driver`: currently the camera-only `cv_planner` plus rule-based
-   tyre and pit strategy, needing no weights.
+   `inertia.driver.Driver`: the camera CNN in `inertia/policy/cnn.py`
+   plus rule-based tyre and pit strategy. See [Weights](#weights).
 2. It constructs `Drive()` with no arguments and calls `load(weights_dir)` once,
    with the staged Hugging Face tree (or `None`).
 3. Before a race it may call `choose_starting_tyre(race_info) -> "soft" | "medium" | "hard"`.
@@ -27,6 +27,22 @@ How the official runner calls our driver. Source: the template's
 
 A missed deadline means the car misses that step. `load` may only read files
 inside `weights_dir`; any failure there fails the run.
+
+## Weights
+
+`load` fails without these files at the root of the weights directory:
+
+- `inertia.weights.npz`: the CNN checkpoint, format `inertia-cnn-v1`. Float32
+  tensors (`conv{i}.weight`/`.bias` with batch norm folded in, then
+  `fc{i}.weight`/`.bias`) in PyTorch layout, plus a JSON `meta` string with the
+  crop, normalisation, strides, `flat_chw` and output indices. Inference is
+  NumPy only.
+- `driver_config.json` (optional): overrides `speed_cap`, `lost_speed`,
+  `steer_ema`, `steer_rate` and `speed_gain` (defaults in `inertia/driver.py`), and
+  the radar traffic layer's `traffic*` and `overtake*` keys (defaults in
+  `inertia/strategy/traffic.py`).
+  `"policy": "learned"` from older configs is accepted; any other policy and
+  unknown keys fail `load`.
 
 ## Observation
 

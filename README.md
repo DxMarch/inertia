@@ -15,11 +15,12 @@ This project uses [uv](https://docs.astral.sh/uv/). From the repository root:
 ```sh
 uv sync                    # Python 3.12, numpy, plus ruff, mypy and Modal (dev group)
 uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
-uv run gp-sim lap --track spielberg --policy .
+uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
 ```
 
 The last command drives one solo lap of our `driver:Drive` in the local
-simulator. It should print JSON with `"valid": true`.
+simulator. It should print JSON with `"valid": true`. The driver needs a
+weights folder holding `inertia.weights.npz` (see [DRIVER.md](docs/DRIVER.md#weights)).
 
 ## Checks
 
@@ -37,7 +38,7 @@ uv run python -m unittest  # unit tests in tests/
 | Path | Contents |
 | --- | --- |
 | `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
-| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`. |
+| `inertia/` | Our code: `driver.py`, `policy/` (the camera CNN), `strategy/` (tyres and pits), `training/`. |
 | `docs/` | Our docs, listed below. |
 | `tests/` | Unit tests, laid out like `inertia/` (each folder needs an `__init__.py`). |
 
@@ -69,7 +70,6 @@ the four public circuits:
 
 ```sh
 uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
-uv run gp-sim lap --track spa --policy . --entry-point inertia.perception.cv_planner:Driver
 ```
 
 It prints a JSON summary and exits zero only on a valid lap. Differences from
