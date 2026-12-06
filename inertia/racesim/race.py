@@ -256,7 +256,7 @@ def run_race(
             for car in cars:
                 i = car.index
                 steer, speed = car.control
-                if car.pit_until is not None or car.retired or car.finished_at is not None and i != ego:
+                if car.pit_until is not None or car.retired:
                     steer, speed = 0.0, 0.0
                 speed = _slipstream(car, cars, speeds, length, speed, steer)
                 grip = _grip_at_wear(DEFAULT_COMPOUND_SPECS[car.compound], car.wear)
