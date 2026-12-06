@@ -4,9 +4,12 @@ The stop starts at a fixed approach station. The driver steers for 28 m while th
 speed at 2.17 m/s. Then the server drives: entering (15.9 m in 4.4 s, out to 2.77 m off the
 centreline where the road is 1.33 m wide), serving (2.0 s stopped, fresh tyres at its end),
 exiting (8.8 m, 2.65 s) and merging (11.2 m, 2.8 s) back to the centreline, leaving at 4.5 m/s.
-Only Silverstone's approach station is measured; the others are where the dataset's
-race_traffic_tyrewear shards show the 2 m/s limiter starting, and 30% of the lap elsewhere.
-Spa's 122 m is measured too (GP1 practice telemetry): lane on the right, merged by 185.9 m.
+Spa's stop (GP1 practice telemetry) is the same: approach at 122 m, lane 2.17 m right of the
+centreline, merged by 185.9 m. Both lanes are on the right, along the end of a straight, not by
+the pit building at the start line. The dataset's race_traffic_tyrewear shards show the 2 m/s
+limiter starting 12.5 m after those measured approaches (Silverstone 97 m, Spa 134 m), so
+Spielberg's (120 m) and Zandvoort's (82 m) approaches are 12.5 m before theirs. Elsewhere it
+starts at 30% of the lap.
 """
 
 import math
@@ -14,7 +17,7 @@ from dataclasses import dataclass
 
 from inertia.racesim.track import RaceTrack
 
-APPROACH_S = {"Silverstone": 84.0, "Spielberg": 120.0, "Spa": 122.0, "Zandvoort": 82.0}
+APPROACH_S = {"Silverstone": 84.0, "Spielberg": 107.5, "Spa": 122.0, "Zandvoort": 69.5}
 APPROACH_M, APPROACH_SPEED_MPS = 28.0, 2.17
 # The server's phases after the approach: (status, distance m, duration s).
 PHASES = (("entering", 15.9, 4.4), ("serving", 0.0, 2.0), ("exiting", 8.8, 2.65), ("merging", 11.2, 2.8))

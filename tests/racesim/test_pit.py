@@ -23,6 +23,7 @@ class PitLaneTest(unittest.TestCase):
             self.assertLess(pit_lane(RaceTrack.load(name)).lateral_m, 0, name)
         spa = pit_lane(RaceTrack.load("Spa"))
         self.assertEqual((spa.approach_s, round(spa.entry_s + spa.length_m, 1)), (122.0, 185.9))
+        self.assertEqual(pit_lane(RaceTrack.load("Spielberg")).approach_s, 107.5)  # not moved by a bend
 
 
 if __name__ == "__main__":
