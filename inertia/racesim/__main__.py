@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         def opponent_factory():
             return load_policy(args.opponent_policy, args.opponent_entry_point, args.opponent_weights_dir)
 
+    default_window = (max(1, min(2, args.laps - 1)), max(1, args.laps - 1))
     config = RaceConfig(
         track=track_name(args.track),
         laps=args.laps,
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         grid_slot=args.grid_slot,
         seed=args.seed,
         opponent_speeds=tuple(args.opponent_speeds),
-        pit_window=tuple(args.pit_window) if args.pit_window else (max(1, min(2, args.laps - 1)), max(1, args.laps - 1)),
+        pit_window=tuple(args.pit_window) if args.pit_window else default_window,
         deadline_ms=args.deadline_ms,
         random_look=not args.fixed_look,
         wear_scale=args.wear_scale if args.wear_scale is not None else 10.0 / args.laps,
