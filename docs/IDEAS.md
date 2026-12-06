@@ -5,15 +5,16 @@ when to revisit.
 
 ## Approach: learned perception, hand-written driving
 
-One possible design (not built yet). Learn only what is hard to write by hand;
-keep the rest as short rules we can tune and fix between rounds.
+An opt-in policy using [learned perception](TRAINING.md#steering-and-curvature-cnn).
+Learn only what is hard to write by hand; keep the rest as short rules we can
+tune and fix between rounds.
 
 | Part | Approach | Why |
 | --- | --- | --- |
 | Steering and road curvature | Learned CNN, imitating the dataset's teachers | 56k labelled Godot images; curvature labels are track geometry, not a teacher's choice |
 | Speed, braking, line | Formula from predicted curvature (about √(grip ÷ curvature)), parameters tuned by GA or CMA-ES on local `gp-sim` laps across circuits | Teachers are deliberately slow; their speed caps differ |
 | Pits and tyres | Rules using `race_info`'s compound model (as in `tyre_strategy.py`), calibrated from practice telemetry; always serve the mandatory stop | The local simulator has no tyres or pits |
-| Traffic and slipstream | Rules on the 4-car radar | No opponents locally, no radar in the dataset |
+| Traffic and slipstream | Future work: rules on the 4-car radar | No opponents locally, no radar in the dataset |
 
 **Why not learn everything (e.g. RL from pixels):** too slow for the time we
 have, and the only simulator we can train in renders a different camera than

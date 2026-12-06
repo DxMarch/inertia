@@ -1,0 +1,40 @@
+"""Frame preprocessing and CPU inference for the steering/curvature CNN."""
+
+from importlib import import_module
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+CHECKPOINT = "learned-perception.pt"
+HEIGHT = 120
+WIDTH = 160
+
+
+def model_pixels(frames: np.ndarray) -> np.ndarray:
+    height, width = frames.shape[-3:-1]
+    if (height, width) == (2 * HEIGHT, 2 * WIDTH):
+        blocks = frames.reshape(*frames.shape[:-3], HEIGHT, 2, WIDTH, 2, 3)
+        return np.asarray((blocks.sum(axis=(-4, -2), dtype=np.uint16) + 2) // 4, dtype=np.uint8)
+    if (height, width) == (HEIGHT, WIDTH):
+        return frames
+    ys = np.arange(HEIGHT) * height // HEIGHT
+    xs = np.arange(WIDTH) * width // WIDTH
+    return np.asarray(frames[..., ys[:, None], xs[None, :], :])
+
+
+class Perception:
+    def __init__(self, weights_dir: Path) -> None:
+        # The default driver and its CI don't require torch.
+        self.torch = import_module("torch")
+        self.torch.set_num_threads(1)
+        self.model: Any = self.torch.jit.load(str(weights_dir / CHECKPOINT), map_location="cpu").eval()
+        with self.torch.inference_mode():
+            self.model(self.torch.zeros((1, HEIGHT, WIDTH, 3), dtype=self.torch.uint8))
+
+    def predict(self, frame: np.ndarray) -> tuple[float, float]:
+        pixels = model_pixels(frame)
+        with self.torch.inference_mode():
+            batch = self.torch.from_numpy(np.array(pixels, copy=True, order="C")).unsqueeze(0)
+            steer, curvature = self.model(batch)[0].tolist()
+        return float(steer), float(curvature)
