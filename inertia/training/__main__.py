@@ -13,6 +13,7 @@ from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import registry
+from inertia.training.races import race_jobs, rank_races, require_race_simulator, run_registered_race
 from inertia.training.solo import lap_jobs, rank_laps, run_registered_lap
 
 
@@ -40,6 +41,8 @@ def main(argv: list[str] | None = None) -> None:
     benchmark.add_argument("--offline-only", action="store_true", help="skip the public simulator")
     benchmark.add_argument("--cutoff", type=positive_seconds, default=130.0, help="simulated seconds per solo lap")
     benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
+    benchmark.add_argument("--race-leaderboard", type=Path, help="also run multi-car races and write their leaderboard")
+    benchmark.add_argument("--race-details", type=Path, help="write individual multi-car results to this JSON file")
     args = parser.parse_args(argv)
     models = ModelRegistry(args.registry)
 
@@ -77,8 +80,20 @@ def main(argv: list[str] | None = None) -> None:
     else:
         if args.offline_only and args.lap_details is not None:
             parser.error("--lap-details requires closed-loop benchmarking")
+        if args.race_details is not None and args.race_leaderboard is None:
+            parser.error("--race-details requires --race-leaderboard")
+        if args.race_leaderboard is not None:
+            if args.offline_only:
+                parser.error("--race-leaderboard requires closed-loop benchmarking")
+            outputs = [path.resolve() for path in (args.lap_details, args.race_details, args.race_leaderboard) if path]
+            if len(outputs) != len(set(outputs)):
+                parser.error("benchmark output paths must be distinct")
+            try:
+                require_race_simulator()
+            except ModuleNotFoundError as error:
+                parser.error(str(error))
         if args.backend == "modal":
-            from inertia.training.modal_app import app, benchmark_remote, lap_remote
+            from inertia.training.modal_app import app, benchmark_remote, lap_remote, race_remote
 
             with app.run():
                 rows, missing = benchmark_remote.remote(args.plugin, args.policy)
@@ -86,6 +101,11 @@ def main(argv: list[str] | None = None) -> None:
                     []
                     if args.offline_only
                     else list(lap_remote.starmap((job, args.plugin, args.cutoff) for job in lap_jobs(rows)))
+                )
+                races = (
+                    []
+                    if args.race_leaderboard is None
+                    else list(race_remote.starmap((job, args.plugin) for job in race_jobs(rows)))
                 )
         else:
             specs = registry(args.plugin)
@@ -96,6 +116,11 @@ def main(argv: list[str] | None = None) -> None:
                 []
                 if args.offline_only
                 else [run_registered_lap(job, specs, models, args.cutoff) for job in lap_jobs(rows)]
+            )
+            races = (
+                []
+                if args.race_leaderboard is None
+                else [run_registered_race(job, specs, models) for job in race_jobs(rows)]
             )
         if missing:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
@@ -108,6 +133,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.lap_details is not None:
             args.lap_details.parent.mkdir(parents=True, exist_ok=True)
             args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
+        if args.race_leaderboard is not None:
+            args.race_leaderboard.parent.mkdir(parents=True, exist_ok=True)
+            args.race_leaderboard.write_text(render(rank_races(rows, races), args.format, score_label="offline_score"))
+        if args.race_details is not None:
+            args.race_details.parent.mkdir(parents=True, exist_ok=True)
+            args.race_details.write_text(json.dumps([asdict(race) for race in races], indent=2) + "\n")
 
 
 if __name__ == "__main__":

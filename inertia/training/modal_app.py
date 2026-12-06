@@ -12,6 +12,7 @@ from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRecord, ModelRegistry, path_component
 from inertia.training.policies import registry
+from inertia.training.races import RaceJob, RaceResult, run_registered_race
 from inertia.training.solo import LapJob, LapResult, run_registered_lap
 
 app = modal.App("inertia-model-factory")
@@ -56,6 +57,12 @@ def benchmark_remote(plugins: list[str], policies: list[str] | None) -> tuple[li
 def lap_remote(job: LapJob, plugins: list[str], cutoff_s: float) -> LapResult:
     model_volume.reload()
     return run_registered_lap(job, registry(plugins), ModelRegistry(model_root), cutoff_s)
+
+
+@app.function(image=image, volumes={str(model_root): model_volume}, timeout=1800, memory=8192, cpu=2)
+def race_remote(job: RaceJob, plugins: list[str]) -> RaceResult:
+    model_volume.reload()
+    return run_registered_race(job, registry(plugins), ModelRegistry(model_root))
 
 
 def list_remote() -> list[ModelRecord]:
