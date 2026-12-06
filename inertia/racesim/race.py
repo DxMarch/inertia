@@ -1,0 +1,422 @@
+"""Multi-car race on the public simulator's physics, with tyres, pit stops, radar and race timing.
+
+What is modelled, and how closely (see docs/RACESIM.md):
+  * Physics: f1tenth single-track model and the organizers' runoff surfaces, as in `gp-sim lap`.
+  * Camera: `RaceCamera`, the Godot-style 320×240 view with opponents drawn in.
+  * Tyres: wear per metre (more in corners) and grip from the compound specs in `race_info`.
+  * Pit stops: a request is served at the next start-line crossing inside the pit window; the car
+    is parked for the pit-lane loss and leaves on the requested compound.
+  * Slipstream and dirty air from the time gap to the car ahead; contact adds damage and slows the rear car.
+  * Deadline: an action slower than the deadline is dropped and the previous control is kept.
+"""
+
+import math
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+from simulation.grand_prix.policy import (
+    Action,
+    CarState,
+    FrameHistory,
+    Observation,
+    OpponentReading,
+    RaceSituation,
+)
+from simulation.grand_prix.runoff import wheel_track_excesses
+
+from inertia.racesim.camera import CAR_COLOURS, CarPose, Look, RaceCamera
+from inertia.racesim.expert import Expert
+from inertia.racesim.track import RaceTrack
+from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear
+
+WEAR_PER_M = 0.00022 * 1.35
+PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
+
+
+@dataclass
+class RaceConfig:
+    track: str = "Spielberg"
+    laps: int = 10
+    opponents: int = 3
+    grid_slot: int = 3  # 0 = pole
+    seed: int = 0
+    opponent_speeds: tuple[float, ...] = (4.6, 4.8, 5.0)
+    track_degradation: float = 1.0
+    track_abrasion: float = 1.0
+    pit_window: tuple[int, int] = (2, 9)
+    pit_loss_s: float = 6.0
+    deadline_ms: float = 50.0  # 0 disables it
+    cutoff_s: float | None = None
+    random_look: bool = True
+    wear_scale: float = 1.0  # multiplies wear; >1 shortens a test race's tyre life
+
+
+@dataclass
+class Car:
+    index: int
+    colour: tuple[int, int, int]
+    compound: str
+    expert: Expert | None = None  # None = the policy under test
+    travelled: float = 0.0
+    station: float = 0.0
+    segment: int | None = None
+    wear: float = 0.0
+    tyre_age_m: float = 0.0
+    damage: float = 0.0
+    strikes: int = 0
+    off_track: bool = False
+    compounds_used: list[str] = field(default_factory=list)
+    pit_requested: bool = False
+    pit_compound: str | None = None
+    pit_until: float | None = None
+    stops: int = 0
+    finished_at: float | None = None
+    retired: str | None = None
+    contact: set[int] = field(default_factory=set)
+    control: tuple[float, float] = (0.0, 0.0)
+
+    def lap(self, length: float) -> int:
+        return max(1, int(math.floor(self.travelled / length)) + 1)
+
+
+def race_info(config: RaceConfig, track: RaceTrack) -> dict[str, Any]:
+    return {
+        "track_length_m": track.length_m,
+        "total_laps": config.laps,
+        "track_degradation": config.track_degradation,
+        "track_abrasion": config.track_abrasion,
+        "available_compounds": ["soft", "medium", "hard"],
+        "compounds": DEFAULT_COMPOUND_SPECS,
+        "pit_window_start_lap": config.pit_window[0],
+        "pit_window_end_lap": config.pit_window[1],
+        "mandatory_pit": True,
+        "mandatory_two_compounds": True,
+    }
+
+
+def _radar(ego: int, poses: np.ndarray, speeds: np.ndarray, cars: list[Car], length: float):
+    ex, ey, eyaw = poses[ego]
+    c, s = math.cos(eyaw), math.sin(eyaw)
+    readings = []
+    for j, car in enumerate(cars):
+        if j == ego or car.pit_until is not None or car.retired:
+            continue
+        dx, dy = poses[j, 0] - ex, poses[j, 1] - ey
+        rng = math.hypot(dx, dy)
+        rel_yaw = (poses[j, 2] - eyaw + math.pi) % (2 * math.pi) - math.pi
+        lon, lat = c * dx + s * dy, -s * dx + c * dy
+        rvx = speeds[j] * math.cos(poses[j, 2]) - speeds[ego] * c
+        rvy = speeds[j] * math.sin(poses[j, 2]) - speeds[ego] * s
+        closing = -(dx * rvx + dy * rvy) / max(rng, 1e-6)
+        gap = (cars[j].travelled - cars[ego].travelled + length / 2) % length - length / 2
+        track_closing = (
+            speeds[ego] - speeds[j] * math.cos(rel_yaw) if gap > 0 else speeds[j] * math.cos(rel_yaw) - speeds[ego]
+        )
+        readings.append(
+            OpponentReading(True, rng, lon, lat, int(np.sign(lat)), gap, closing, track_closing, rel_yaw, 0.58, 0.31)
+        )
+    readings.sort(key=lambda r: r.range_m)
+    return tuple(readings[:4]) + (OpponentReading(),) * (4 - min(4, len(readings)))
+
+
+def run_race(
+    driver: Any,
+    config: RaceConfig,
+    *,
+    on_frame: Callable[[int, np.ndarray, Observation, Action], None] | None = None,
+) -> dict[str, Any]:
+    """Race `driver` (an object with `drive`, optional `choose_starting_tyre`) against expert opponents."""
+    rng = np.random.default_rng(config.seed)
+    track = RaceTrack.load(config.track)
+    g, length = track.geometry, track.length_m
+    look = Look.sample(rng) if config.random_look else Look()
+    camera = RaceCamera(track, look, seed=config.seed)
+    info = race_info(config, track)
+    n = config.opponents + 1
+    ego = min(config.grid_slot, n - 1)
+    choose = getattr(driver, "choose_starting_tyre", None)
+    ego_compound = choose(info) if callable(choose) else "medium"
+    act = getattr(driver, "drive", driver)
+    cars: list[Car] = []
+    opponent = 0
+    for i in range(n):
+        if i == ego:
+            car = Car(i, CAR_COLOURS[0], ego_compound)
+        else:
+            speed = config.opponent_speeds[opponent % len(config.opponent_speeds)]
+            offset = float(rng.uniform(-0.3, 0.3))
+            expert = Expert(track, max_speed=speed, lateral_offset_m=offset)
+            car = Car(
+                i, CAR_COLOURS[(opponent + 1) % len(CAR_COLOURS)], ["medium", "hard", "soft"][opponent % 3], expert
+            )
+            opponent += 1
+        car.compounds_used.append(car.compound)
+        car.travelled = -0.9 * i - 0.5  # grid behind the line, staggered left and right
+        cars.append(car)
+    poses = np.array([g.point_at(car.travelled, 0.35 * (1 if i % 2 else -1)) for i, car in enumerate(cars)])
+    env = gym.make(
+        "f1tenth_gym:f1tenth-v0",
+        config={
+            "map": track.assets.track,
+            "seed": config.seed,
+            "num_agents": n,
+            "timestep": PHYSICS_DT,
+            "model": "st",
+            "integrator": "rk4",
+            "control_input": ["speed", "steering_angle"],
+            "observation_config": {"type": "original"},
+        },
+    )
+    track.runoff.install(env)
+    agents = env.unwrapped.sim.agents  # type: ignore[attr-defined]
+    base_params = [dict(a.params) for a in agents]
+    interval = round(1 / (PHYSICS_DT * CONTROL_HZ))
+    cutoff = config.cutoff_s or config.laps * length / 2.0 + 60
+    history = FrameHistory()
+    latencies: list[float] = []
+    missed = 0
+    leader_done: float | None = None
+    t = 0.0
+    try:
+        state, _ = env.reset(seed=config.seed, options={"poses": poses})
+        for car in cars:
+            car.station = g.project(*poses[car.index, :2]).s_m
+        for step in range(int(cutoff / PHYSICS_DT)):
+            t = step * PHYSICS_DT
+            poses = np.stack([np.asarray(state[k], float) for k in ("poses_x", "poses_y", "poses_theta")], 1)
+            speeds = np.asarray(state["linear_vels_x"], float)
+            order = sorted(range(n), key=lambda i: -cars[i].travelled)
+            if step % interval == 0:
+                tick = step // interval
+                for car in cars:
+                    if car.expert is not None and car.pit_until is None and not car.retired:
+                        px, py, pyaw = map(float, poses[car.index])
+                        car.control = car.expert.control(px, py, pyaw, float(speeds[car.index]), car.station)
+                        window = config.pit_window[0] <= car.lap(length) <= config.pit_window[1]
+                        due = car.wear > 0.45 or car.lap(length) >= config.pit_window[1]
+                        if window and not car.stops and due:
+                            car.pit_requested = True
+                            car.pit_compound = "hard" if car.compound != "hard" else "medium"
+                me = cars[ego]
+                others = [
+                    CarPose(float(poses[c.index, 0]), float(poses[c.index, 1]), float(poses[c.index, 2]), c.colour)
+                    for c in cars
+                    if c.index != ego and c.pit_until is None and not c.retired
+                ]
+                ex, ey, eyaw = map(float, poses[ego])
+                frame = camera.render(ex, ey, eyaw, others)
+                obs = _observation(frame, tick, me, cars, order, poses, speeds, config, track, history)
+                started = time.perf_counter()
+                action = act(obs)
+                latency = (time.perf_counter() - started) * 1000
+                latencies.append(latency)
+                if not isinstance(action, Action):
+                    raise TypeError(f"drive() must return simulation.grand_prix.policy.Action, got {type(action)}")
+                if config.deadline_ms and latency > config.deadline_ms:
+                    missed += 1
+                else:
+                    me.control = (action.steering_rad, min(action.target_speed_mps, 8.0))
+                    if action.pit_request and not me.pit_requested:
+                        me.pit_compound = action.pit_compound or me.compound
+                    me.pit_requested = bool(action.pit_request)
+                    if action.pit_compound:
+                        me.pit_compound = action.pit_compound
+                if on_frame is not None:
+                    on_frame(tick, frame, obs, action)
+            control = np.zeros((n, 2))
+            for car in cars:
+                i = car.index
+                steer, speed = car.control
+                if car.pit_until is not None or car.retired or car.finished_at is not None and i != ego:
+                    steer, speed = 0.0, 0.0
+                speed = _slipstream(car, cars, speeds, length, speed, steer)
+                wear_grip = _grip_at_wear(DEFAULT_COMPOUND_SPECS[car.compound], car.wear)
+                agents[i].params = dict(
+                    base_params[i],
+                    mu=base_params[i]["mu"]
+                    * wear_grip
+                    * _dirty_air(car, cars, speeds, length)
+                    * (1 - 0.3 * car.damage),
+                )
+                control[i] = (steer, speed)
+            for car in cars:
+                if car.pit_until is not None:
+                    agents[car.index].state[3:] = 0.0
+            state, _, _, _, _ = env.step(control)
+            new_poses = np.stack([np.asarray(state[k], float) for k in ("poses_x", "poses_y", "poses_theta")], 1)
+            for car in cars:
+                _advance(car, new_poses[car.index], agents[car.index], track, config, t + PHYSICS_DT)
+            _contacts(cars, agents, env.unwrapped.sim, new_poses)  # type: ignore[attr-defined]
+            for car in cars:
+                if car.finished_at is None and car.travelled >= config.laps * length:
+                    car.finished_at = t + PHYSICS_DT
+                    leader_done = leader_done or car.finished_at
+            if cars[ego].finished_at is not None or cars[ego].retired:
+                break
+            if leader_done is not None and t - leader_done > 60:
+                break
+    finally:
+        env.close()
+    return _results(cars, ego, length, config, t, latencies, missed)
+
+
+def _observation(frame, tick, me: Car, cars, order, poses, speeds, config, track, history) -> Observation:
+    length = track.length_m
+    rank = order.index(me.index)
+    ahead = cars[order[rank - 1]].travelled - me.travelled if rank > 0 else None
+    behind = me.travelled - cars[order[rank + 1]].travelled if rank + 1 < len(order) else None
+    lap = min(me.lap(length), config.laps)
+    grip = _grip_at_wear(DEFAULT_COMPOUND_SPECS[me.compound], me.wear) * _dirty_air(me, cars, speeds, length)
+    served = me.stops > 0
+    situation = RaceSituation(
+        position=rank + 1,
+        lap=lap,
+        total_laps=config.laps,
+        gap_ahead_m=ahead,
+        gap_behind_m=behind,
+        grip_fraction=float(grip),
+        pit_window_open=config.pit_window[0] <= lap <= config.pit_window[1],
+        pit_status="in_pit" if me.pit_until is not None else ("requested" if me.pit_requested else "none"),
+        pit_requested=me.pit_requested,
+        mandatory_stop_served=served,
+        tyre_compound=me.compound,
+        tyre_age_laps=me.tyre_age_m / length,
+        compounds_used=tuple(dict.fromkeys(me.compounds_used)),
+        track_degradation=config.track_degradation,
+        track_abrasion=config.track_abrasion,
+        pit_compound_requested=me.pit_compound if me.pit_requested else None,
+        two_compound_satisfied=len(set(me.compounds_used)) >= 2,
+    )
+    return Observation(
+        frame,
+        float(speeds[me.index]),
+        tick,
+        "race",
+        float(min(1.0, me.wear)),
+        situation=situation,
+        opponents=_radar(me.index, poses, speeds, cars, length),
+        car_state=CarState(float(me.damage), float(min(1.0, me.wear)), me.strikes, me.compound),
+        previous_frame=history.advance(frame, tick),
+    )
+
+
+def _gap_ahead_s(car: Car, cars: list[Car], speeds: np.ndarray, length: float) -> float | None:
+    best = None
+    for other in cars:
+        if other is car or other.pit_until is not None or other.retired:
+            continue
+        gap = (other.travelled - car.travelled) % length - 0.58
+        if 0 < gap < 8 and (best is None or gap < best):
+            best = gap
+    if best is None:
+        return None
+    return best / max(float(speeds[car.index]), 0.5)
+
+
+def _slipstream(car: Car, cars: list[Car], speeds: np.ndarray, length: float, target: float, steer: float) -> float:
+    gap = _gap_ahead_s(car, cars, speeds, length)
+    if gap is None or gap > 1.0 or abs(steer) > 0.06 or target < speeds[car.index] - 0.05:
+        return target
+    strength = min(1.0, max(0.0, (gap - 0.30) / 0.30)) if gap < 0.6 else (1.0 - gap) / 0.4
+    return target + 0.4 * strength
+
+
+def _dirty_air(car: Car, cars: list[Car], speeds: np.ndarray, length: float) -> float:
+    gap = _gap_ahead_s(car, cars, speeds, length)
+    return 1.0 if gap is None or gap > 1.0 else 1.0 - 0.10 * (1.0 - gap)
+
+
+def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceConfig, now: float) -> None:
+    g, length = track.geometry, track.length_m
+    projection = g.project(pose[0], pose[1], car.segment)
+    car.segment = projection.segment_index
+    delta = (projection.s_m - car.station + length / 2) % length - length / 2
+    car.station = projection.s_m
+    if car.pit_until is not None:
+        if now >= car.pit_until:
+            car.pit_until = None
+        return
+    before = car.travelled
+    car.travelled += delta
+    if delta > 0:
+        k = abs(track.curvature[track.profile_index(car.station)]) * float(agent.state[3]) ** 2
+        load = 0.6 + 0.8 * min(1.0, k / 4.0)
+        rate = DEFAULT_COMPOUND_SPECS[car.compound]["wear_rate"] * config.track_degradation * config.wear_scale
+        car.wear = min(1.0, car.wear + delta * WEAR_PER_M * load * rate)
+        car.tyre_age_m += delta
+    excess = max(wheel_track_excesses(pose[0], pose[1], pose[2], lambda x, y: _sl(g, x, y), g.width_at, agent.params))
+    outside = excess > 1e-12
+    if outside and not car.off_track:
+        car.strikes += 1
+    car.off_track = outside
+    crossed = math.floor(car.travelled / length) > math.floor(before / length) and car.travelled > 0
+    lap = car.lap(length)
+    window = (
+        config.pit_window[0] <= lap - 1 <= config.pit_window[1] or config.pit_window[0] <= lap <= config.pit_window[1]
+    )
+    if crossed and car.pit_requested and window and car.finished_at is None:
+        car.pit_until = now + config.pit_loss_s
+        car.compound = car.pit_compound or car.compound
+        car.compounds_used.append(car.compound)
+        car.wear = 0.0
+        car.tyre_age_m = 0.0
+        car.stops += 1
+        car.pit_requested = False
+    if bool(getattr(agent, "in_collision", False)):
+        car.damage = min(1.0, car.damage + 0.2)
+        agent.in_collision = False
+        if car.damage >= 1.0:
+            car.retired = "damage"
+
+
+def _sl(g, x: float, y: float) -> tuple[float, float]:
+    p = g.project(x, y)
+    return p.s_m, p.lateral_m
+
+
+def _contacts(cars: list[Car], agents, sim, poses: np.ndarray) -> None:
+    for car in cars:
+        partner = int(sim.collision_idx[car.index])
+        hit = partner >= 0 and car.pit_until is None and cars[partner].pit_until is None
+        if hit and partner not in car.contact:
+            car.damage = min(1.0, car.damage + 0.05)
+            # the rear car loses speed to the one in front; push it back along its heading
+            if car.travelled < cars[partner].travelled:
+                agents[car.index].state[3] *= 0.5
+        car.contact = {partner} if hit else set()
+
+
+def _results(cars, ego, length, config, t, latencies, missed) -> dict[str, Any]:
+    def key(car: Car) -> tuple[float, float]:
+        return (0 if car.finished_at is not None else 1, car.finished_at or -car.travelled)
+
+    order = sorted(cars, key=key)
+    me = cars[ego]
+    lat = np.asarray(latencies) if latencies else np.zeros(1)
+    return {
+        "track": config.track,
+        "laps": config.laps,
+        "position": order.index(me) + 1,
+        "cars": len(cars),
+        "finished": me.finished_at is not None,
+        "race_time_s": round(me.finished_at, 2) if me.finished_at else None,
+        "sim_time_s": round(t, 2),
+        "laps_completed": round(max(0.0, me.travelled) / length, 2),
+        "stops": me.stops,
+        "compounds_used": list(dict.fromkeys(me.compounds_used)),
+        "scores": me.stops >= 1 and len(set(me.compounds_used)) >= 2,
+        "damage": round(me.damage, 3),
+        "track_limit_strikes": me.strikes,
+        "retired": me.retired,
+        "final_tyre_wear": round(me.wear, 3),
+        "latency_ms": {"p50": round(float(np.percentile(lat, 50)), 2), "p99": round(float(np.percentile(lat, 99)), 2)},
+        "missed_deadlines": missed,
+        "classification": [
+            {"car": c.index, "you": c.index == ego, "laps": round(max(0.0, c.travelled) / length, 2), "stops": c.stops}
+            for c in order
+        ],
+    }
