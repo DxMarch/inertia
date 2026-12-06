@@ -18,20 +18,20 @@ _RECOVERY_LOOKAHEAD_M = 1.75
 _RECOVERY_SPEED_MPS = 5.5
 
 
-def _edge_recovery(frame: np.ndarray, steer: float, speed: float, max_speed: float) -> tuple[float, float]:
+def _edge_recovery(frame: np.ndarray, steer: float, max_speed: float) -> tuple[float, float]:
     distances, centers = _centerline(frame)
     if len(distances) < 3 or abs(centers[0]) <= _RECOVERY_START_M:
-        return steer, speed
+        return steer, max_speed
 
     forward = min(_RECOVERY_LOOKAHEAD_M, distances[-1])
     lateral = float(np.interp(forward, distances, centers))
     correction = float(np.clip(math.atan(2 * _WHEELBASE_M * lateral / (forward**2 + lateral**2)), -0.4, 0.4))
     if lateral * centers[0] <= 0 or (correction - steer) * lateral <= 0:
-        return steer, speed
+        return steer, max_speed
 
     blend = min(1.0, (abs(centers[0]) - _RECOVERY_START_M) / (_RECOVERY_FULL_M - _RECOVERY_START_M))
     cap = (1 - blend) * max_speed + blend * _RECOVERY_SPEED_MPS
-    return (1 - blend) * steer + blend * correction, min(speed, cap)
+    return (1 - blend) * steer + blend * correction, cap
 
 
 @dataclass(frozen=True)
@@ -68,8 +68,8 @@ class Driver(BaselineDriver):
         if math.isfinite(steer) and math.isfinite(curvature):
             steer = min(0.4, max(-0.4, steer))
             grip = observation.situation.grip_fraction if observation.situation is not None else 1.0
-            speed = self.params.target_speed(steer, curvature, grip, observation.speed_mps)
-            steer, speed = _edge_recovery(observation.frame, steer, speed, self.params.max_speed_mps)
+            steer, recovery_cap = _edge_recovery(observation.frame, steer, self.params.max_speed_mps)
+            speed = min(recovery_cap, self.params.target_speed(steer, curvature, grip, observation.speed_mps))
         else:
             steer, speed = 0.0, 0.0
         pit_request, pit_compound = self._pit(observation)

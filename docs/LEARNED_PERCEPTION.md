@@ -31,8 +31,10 @@ grip over curvature, also accounting for the requested steering angle.
 It reduces commanded speed further when entering a bend too fast. If the
 camera's near-road center is substantially offset and agrees with the direction
 of the center farther ahead, the driver blends in a stronger inward correction
-and caps speed during recovery. Otherwise it leaves the CNN's steering and
-formula-based speed alone. The stock tyre and mandatory-stop logic is unchanged.
+and caps speed during recovery. It computes the grip-based speed limit from
+the steering angle it will actually send. Otherwise it leaves the CNN's
+steering and formula-based speed alone. The stock tyre and mandatory-stop logic
+is unchanged.
 
 ## Evaluate
 
@@ -89,10 +91,10 @@ also completed all eight laps in Modal, with no collisions or excursions:
 
 | Circuit | Modal solo before | Modal solo with recovery | Modal two-lap stint with recovery |
 | --- | ---: | ---: | ---: |
-| Spielberg | 54.10 s | 55.33 s | 55.33 / 55.21 s |
-| Silverstone | 77.13 s | 80.15 s | 80.15 / 79.46 s |
-| Spa | Collision at 55.22 s | 89.83 s | 89.33 / 89.06 s |
-| Zandvoort | 60.05 s | 58.65 s | 58.65 / 58.40 s |
+| Spielberg | 54.10 s | 55.86 s | 55.86 / 56.91 s |
+| Silverstone | 77.13 s | 79.14 s | 79.14 / 80.00 s |
+| Spa | Collision at 55.22 s | 91.78 s | 91.78 / 91.20 s |
+| Zandvoort | 60.05 s | 59.90 s | 59.90 / 60.18 s |
 
 The solo tests and continuous stints do not simulate opponents, tyre wear,
 pit stops, or official worker transport.
