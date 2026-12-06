@@ -117,9 +117,10 @@ and keep the training adapter out of race-time imports.
 
 ### Compare the combined policies
 
-Once their artifacts are published to the same registry, load all four plug-ins
+Once their artifacts are published to the same registry, load the plug-ins
 in one benchmark. This includes both classical presets, imitation, learned
-perception and lap memory alongside the factory's two reference policies.
+perception, lap memory and learned residual PPO alongside the factory's two
+reference policies.
 
 ```sh
 uv run --group train python -m inertia.training \
@@ -127,6 +128,7 @@ uv run --group train python -m inertia.training \
   --plugin inertia.training.e2e_factory \
   --plugin inertia.training.learned_plugin \
   --plugin inertia.training.lap_memory_plugin \
+  --plugin inertia.training.learned_ppo \
   benchmark --format csv --lap-details data/solo-laps.json
 ```
 
@@ -221,6 +223,29 @@ For local training or a Modal workspace without the teacher registered, pass
 `--learned-base /path/to/learned-perception.pt` from
 `learned-perception/20261206-0938-learned-v2` in the model registry. Modal stages
 the supplied checkpoint for this run; the trainer verifies its digest.
+
+##### Stage the update-6 challenger
+
+Fetch the full artifact from Modal's `inertia-model-registry` volume. Copy the
+frozen teacher and the actor from `challenger/` (not the factory's default
+`weights/actor.pt`) into a fresh staging directory outside the source tree:
+
+```sh
+artifact="$HOME/inertia-ppo-update6-artifact"
+weights="$HOME/inertia-ppo-update6-weights"
+uv run python -m inertia.training --backend modal fetch \
+  learned-residual-ppo 20261206-130416-a516c2a938d9 "$artifact"
+mkdir "$weights"
+cp "$artifact/weights/learned-perception.pt" "$weights/"
+cp "$artifact/challenger/actor.pt" "$weights/"
+printf '%s\n' learned-residual-ppo > "$weights/policy.txt"
+```
+
+Stage those three files in the weights repository; do not commit them to the
+source repository. The optional policy applies the actor's corrections to
+steering and speed and keeps learned perception's tyre and pit decisions.
+Without the explicit selector, the staged teacher still selects ordinary
+learned perception.
 
 ## Evaluation
 

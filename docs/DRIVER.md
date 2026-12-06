@@ -24,13 +24,16 @@ one of these names. No environment variable or entry-point override is needed.
 | `cv-planner-tuned` | None |
 | `cv-planner-untuned` | None |
 | `learned-perception` | `learned-perception.pt` |
+| `learned-residual-ppo` | `learned-perception.pt`, `actor.pt` |
 | `lap-memory` | `learned-perception.pt` |
 | `e2e-imitation` | `e2e-imitation.pt` |
 
 Without `policy.txt`, `Drive` uses learned perception if its checkpoint is
 staged, otherwise the tuned classical planner. Learned perception led the
 documented solo leaderboard; the tuned classical planner is the weightless
-default. Lap memory and imitation are opt-in. An unknown name or an explicitly
+default. Lap memory, imitation, and residual PPO are opt-in. To stage the
+residual PPO update-6 challenger, see [the staging instructions](TRAINING.md#stage-the-update-6-challenger).
+An unknown name or an explicitly
 selected model with a missing checkpoint fails at load.
 
 ## Limits

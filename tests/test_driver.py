@@ -1,8 +1,10 @@
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
+from types import ModuleType
+from unittest.mock import Mock, patch
 
 import numpy as np
 from simulation.grand_prix.policy import Action, CarState, Observation, RaceSituation
@@ -125,6 +127,33 @@ class OfficialDriveTest(unittest.TestCase):
                         two_compound_satisfied=True,
                     )
                     self.assertFalse(driver.drive(replace(observation, tick=102, situation=served)).pit_request)
+
+    def test_residual_ppo_requires_explicit_selection_and_actor(self):
+        residual = ModuleType("inertia.perception.learned_residual")
+        residual.Driver = Mock()
+        with tempfile.TemporaryDirectory() as root, patch.dict(sys.modules, {residual.__name__: residual}):
+            weights = Path(root)
+            (weights / CHECKPOINT).touch()
+            actor = weights / "actor.pt"
+            actor.touch()
+            driver = Drive()
+            with patch("inertia.learned_driver.Perception"):
+                driver.load(weights)
+            self.assertIs(type(driver._policy), LearnedDriver)
+            residual.Driver.assert_not_called()
+
+            actor.unlink()
+            (weights / "policy.txt").write_text("learned-residual-ppo")
+            with self.assertRaisesRegex(FileNotFoundError, "requires actor.pt"):
+                driver.load(weights)
+            residual.Driver.assert_not_called()
+
+            actor.touch()
+            driver.load(weights)
+            residual.Driver.return_value.load.assert_called_once_with(weights)
+            observation = race_observation(lap=9, wear=0.0, stop_served=False)
+            self.assertIs(driver.drive(observation), residual.Driver.return_value.drive.return_value)
+            residual.Driver.return_value.drive.assert_called_once_with(observation)
 
 
 class DriverTest(unittest.TestCase):

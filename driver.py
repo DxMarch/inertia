@@ -36,6 +36,12 @@ class Drive:
             policy = Driver(PlannerParams())
         elif name == "learned-perception":
             policy = LearnedDriver()
+        elif name == "learned-residual-ppo":
+            if weights_dir is None or not (weights_dir / "actor.pt").is_file():
+                raise FileNotFoundError("learned-residual-ppo requires actor.pt in the staged weights directory")
+            from inertia.perception.learned_residual import Driver as ResidualDriver
+
+            policy = ResidualDriver()
         elif name == "lap-memory":
             policy = LapMemoryDriver()
         elif name == "e2e-imitation":
