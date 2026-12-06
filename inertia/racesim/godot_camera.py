@@ -9,13 +9,14 @@ works on a GPU or on CPU through Mesa's llvmpipe; without a display it runs unde
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import os
 import shutil
+import signal
 import socket
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -244,9 +245,14 @@ class GodotCamera:
     _sock: socket.socket | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        cache = Path(tempfile.gettempdir()) / "inertia-racesim"
-        cache.mkdir(exist_ok=True)
-        scene = cache / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}.json"
+        # A per-user cache (not the shared temp dir), keyed by the circuit's geometry as well as its name.
+        cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "inertia" / "racesim"
+        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if cache.is_symlink() or cache.stat().st_uid != os.getuid():
+            raise PermissionError(f"refusing scene cache {cache}: not a directory owned by this user")
+        digest = hashlib.sha1(np.ascontiguousarray(self.track.assets.centerline_widths).tobytes()).hexdigest()[:10]
+        key = f"{self.track.name}-{digest}"
+        scene = cache / f"{key}-{self.seed}-v{SCENE_VERSION}.json"
         if not scene.exists():
             payload = {
                 "meshes": build_scene(self.track, self.seed),
@@ -266,10 +272,7 @@ class GodotCamera:
                 cam_height=self.cam_height,
                 pitch_deg=self.pitch_deg,
             )
-            scene = (
-                cache
-                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.hfov_deg}.json"
-            )
+            scene = cache / f"{key}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.hfov_deg}.json"
             scene.write_text(json.dumps(payload))
         port = self.port or _free_port()
         command = [
@@ -286,7 +289,9 @@ class GodotCamera:
         ]
         if not os.environ.get("DISPLAY"):
             command = ["xvfb-run", "-a", "-s", "-screen 0 640x480x24", *command]
-        self._process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._process = subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+        )
         deadline = time.monotonic() + 120
         while True:
             try:
@@ -338,7 +343,13 @@ class GodotCamera:
             self._sock.close()
             self._sock = None
         if self._process is not None:
-            self._process.terminate()
+            try:  # Godot, and xvfb-run with its virtual display when headless, share one process group
+                self._process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(self._process.pid, signal.SIGTERM)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self._process.wait(timeout=5)
             self._process = None
 
     def __del__(self) -> None:

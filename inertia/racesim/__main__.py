@@ -70,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         def opponent_factory():
             return load_policy(args.opponent_policy, args.opponent_entry_point, args.opponent_weights_dir)
 
-    default_window = (max(1, min(2, args.laps - 1)), max(1, args.laps - 1))
+    # Laps 2..laps-1; races under 3 laps keep every lap open, so a stop is always possible.
+    default_window = (2, args.laps - 1) if args.laps >= 3 else (1, args.laps)
     config = RaceConfig(
         track=args.track,
         laps=args.laps,
