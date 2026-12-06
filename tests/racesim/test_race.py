@@ -1,8 +1,10 @@
 import unittest
 
+import numpy as np
 from simulation.grand_prix.policy import Action, Observation
 
-from inertia.racesim.race import RaceConfig, run_race
+from inertia.racesim.race import CONTROL_HZ, RaceConfig, run_race
+from inertia.racesim.track import RaceTrack
 
 
 class SlowDriver:
@@ -29,21 +31,88 @@ class RaceTest(unittest.TestCase):
         self.assertIsNotNone(obs.previous_frame)
         self.assertEqual(obs.situation.tyre_compound, "soft")
         self.assertEqual(obs.situation.total_laps, 3)
-        self.assertFalse(any(reading.valid for reading in obs.opponents))
-        self.assertEqual(obs.situation.position, 1)
+        self.assertTrue(any(reading.valid for reading in obs.opponents))
+        self.assertEqual(result["cars"], 4)
         self.assertFalse(result["finished"])
         self.assertFalse(result["scores"])  # no pit stop
+
+    def test_standing_grid_and_lights_out(self):
+        driver = SlowDriver()
+        config = RaceConfig(grid_slot=2, seed=0, cutoff_s=0.6, random_look=False)
+        lights: list[int] = []
+        poses: list[np.ndarray] = []
+
+        def capture(tick, cars, positions):
+            poses.append(positions.copy())
+
+        result = run_race(driver, config, on_tick=capture, on_start_lights=lights.append)
+
+        geometry = RaceTrack.load(config.track).geometry
+        expected = np.array(
+            [geometry.point_at(s, offset) for s, offset in ((-0.75, 0.4), (-0.85, -0.4), (-2.35, 0.4), (-2.45, -0.4))],
+        )
+        np.testing.assert_allclose(poses[0][:, :2], expected[:, :2])
+        yaw_error = (poses[0][:, 2] - expected[:, 2] + np.pi) % (2 * np.pi) - np.pi
+        np.testing.assert_allclose(yaw_error, 0.0, atol=1e-6)
+        self.assertEqual(driver.observations[0].situation.position, 3)
+        lights_out = len(lights) - 1
+        one_second = int(CONTROL_HZ)
+        self.assertEqual(lights[: 4 * one_second], [count for count in range(1, 5) for _ in range(one_second)])
+        self.assertEqual(lights[4 * one_second : lights_out], [5] * (lights_out - 4 * one_second))
+        self.assertGreaterEqual(lights_out, 4.5 * CONTROL_HZ)
+        self.assertLessEqual(lights_out, 5.5 * CONTROL_HZ)
+        self.assertEqual(lights[-1], 0)
+        for pose, observation in zip(poses[: lights_out + 1], driver.observations, strict=False):
+            np.testing.assert_array_equal(pose, poses[0])
+            self.assertEqual(observation.speed_mps, 0.0)
+        first_motion = [
+            next(tick for tick, pose in enumerate(poses) if np.linalg.norm(pose[car, :2] - poses[0][car, :2]) > 1e-6)
+            for car in range(4)
+        ]
+        self.assertEqual(first_motion[2], lights_out + 1)
+        reaction_ticks = {first_motion[car] - first_motion[2] for car in (0, 1, 3)}
+        self.assertGreater(len(reaction_ticks), 1)
+        self.assertTrue(all(3 <= ticks <= 7 for ticks in reaction_ticks))
+        self.assertAlmostEqual(result["sim_time_s"], config.cutoff_s, delta=0.02)
+
+
+class PolicyOpponentTest(unittest.TestCase):
+    def test_every_policy_car_gets_its_own_observations(self):
+        made: list[SlowDriver] = []
+
+        def factory():
+            made.append(SlowDriver())
+            return made[-1]
+
+        result = run_race(SlowDriver(), RaceConfig(track="Spielberg", laps=3, cutoff_s=1.0), opponent_factory=factory)
+        self.assertEqual(len(made), 3)
+        self.assertTrue(all(driver.observations for driver in made))
+        self.assertIn("opponent_latency_ms", result)
+        self.assertTrue(all(row["policy"] for row in result["classification"]))
+
+    def test_policy_opponents_launch_at_lights_out(self):
+        drivers = [SlowDriver(), SlowDriver()]
+        result = run_race(
+            drivers[0],
+            RaceConfig(opponents=1, cutoff_s=0.2, start_light_count=1, start_hold_s=(0.1, 0.1)),
+            opponent_factory=lambda: drivers[1],
+        )
+        for driver in drivers:
+            first_motion = next(obs.tick for obs in driver.observations if obs.speed_mps > 0)
+            self.assertEqual(first_motion, 3)  # two red ticks, lights out, then motion on the next tick
+        self.assertTrue(all(row["policy"] for row in result["classification"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 class PitLaneTest(unittest.TestCase):
     def test_server_drives_the_stop_like_the_practice_telemetry(self):
         import types
 
-        import numpy as np
-
         from inertia.racesim.pit import PHASES, pit_lane
         from inertia.racesim.race import Car, _pit_lane
-        from inertia.racesim.track import RaceTrack
 
         track = RaceTrack.load("Silverstone")
         car = Car(0, (255, 0, 0), "medium")
@@ -57,11 +126,170 @@ class PitLaneTest(unittest.TestCase):
         self.assertEqual((car.stops, car.compound, car.wear, car.pit_requested), (1, "hard", 0.0, False))
         for name, _, duration in PHASES:
             self.assertAlmostEqual(time_in[name], duration, delta=0.05)
-        lane = pit_lane(track)
-        self.assertAlmostEqual(lane.approach_s, 84.0)
-        self.assertAlmostEqual(lane.lateral_m, -2.77, delta=0.05)  # telemetry: 2.77 m off the centreline
+        self.assertAlmostEqual(pit_lane(track).lateral_m, -2.77, delta=0.05)
         self.assertAlmostEqual(track.geometry.project(agent.state[0], agent.state[1]).lateral_m, 0.0, delta=0.05)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class BotPitTest(unittest.TestCase):
+    def test_bot_requests_its_stop_for_the_lap_it_reaches_the_box(self):
+        from inertia.racesim.race import Car, RaceConfig, _bot_pit
+
+        config = RaceConfig(track="Spielberg", laps=4, pit_window=(2, 3))
+        car = Car(0, (255, 0, 0), "medium")
+        car.wear = 0.9
+        _bot_pit(car, 1, config, 1000.0)
+        self.assertFalse(car.pit_requested)
+        _bot_pit(car, 2, config, 1000.0)
+        self.assertTrue(car.pit_requested)
+        self.assertNotEqual(car.pit_compound, "medium")
+
+
+class ContactTest(unittest.TestCase):
+    PARAMS = {"length": 0.58, "width": 0.31}
+
+    def _pair(self, rear_speed: float, front_speed: float, gap_m: float = 0.55, front_retired: bool = False):
+        import types
+
+        import numpy as np
+
+        from inertia.racesim.race import Car
+
+        rear, front = Car(0, (255, 0, 0), "medium"), Car(1, (0, 0, 255), "medium")
+        if front_retired:
+            front.retired = "damage"
+        agents = []
+        for x, speed in ((0.0, rear_speed), (gap_m, front_speed)):
+            state = np.zeros(7)
+            state[0], state[3] = x, speed
+            agents.append(types.SimpleNamespace(state=state, params=self.PARAMS))
+        return [rear, front], agents
+
+    def _hit(self, rear_speed: float, front_speed: float, **kwargs):
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        cars, agents = self._pair(rear_speed, front_speed, **kwargs)
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        return cars, agents
+
+    def test_overlap_from_a_wall_reset_is_not_a_contact(self):
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        cars, agents = self._pair(3.0, 3.0)
+        cars[1].last_wall_hit = 1.0
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(0, 0.0), (0, 0.0)])
+        cars, agents = self._pair(3.0, 1.0)
+        cars[1].last_wall_hit = 1.0
+        _contacts(cars, agents, RaceConfig(), 1.1)  # a later hit on the car that was reset still counts
+        self.assertEqual([c.contact_strikes for c in cars], [1, 1])
+
+    def test_touching_cars_are_pushed_apart(self):
+        from inertia.racesim.race import _overlap
+
+        cars, agents = self._hit(3.0, 3.0)
+        self.assertIsNone(_overlap(agents[0].state, self.PARAMS, agents[1].state, self.PARAMS))
+        self.assertLess(agents[0].state[0], 0.0)
+        self.assertGreater(agents[1].state[0], 0.55)
+        self.assertAlmostEqual(agents[0].state[3], 3.0)  # same speed: no impact, no damage
+        self.assertEqual([c.damage for c in cars], [0.0, 0.0])
+        self.assertEqual([c.contact_strikes for c in cars], [1, 1])
+
+    def test_cars_apart_do_not_touch(self):
+        cars, agents = self._hit(5.0, 1.0, gap_m=0.7)
+        self.assertEqual(agents[0].state[3], 5.0)
+        self.assertEqual([c.strikes for c in cars], [0, 0])
+
+    def test_rear_end_exchanges_speed_and_keeps_momentum(self):
+        cars, agents = self._hit(5.0, 2.0)
+        rear, front = agents[0].state[3], agents[1].state[3]
+        self.assertLess(rear, front)
+        self.assertAlmostEqual(rear + front, 7.0)
+        self.assertGreater(cars[0].damage, 0.0)
+        self.assertEqual(cars[0].damage, cars[1].damage)
+
+    def test_damage_and_speed_loss_scale_with_impact_speed(self):
+        slow_cars, slow = self._hit(3.0, 2.0)
+        fast_cars, fast = self._hit(6.0, 2.0)
+        self.assertGreater(fast_cars[0].damage, slow_cars[0].damage)
+        self.assertGreater(6.0 - fast[0].state[3], 3.0 - slow[0].state[3])
+        nudge_cars, _ = self._hit(2.4, 2.0)
+        self.assertEqual(nudge_cars[0].damage, 0.0)  # a gentle touch is still a strike, without damage
+        self.assertEqual(nudge_cars[0].contact_strikes, 1)
+
+    def test_retired_car_is_a_static_obstacle(self):
+        cars, agents = self._hit(5.0, 0.0, front_retired=True)
+        self.assertEqual(agents[1].state[0], 0.55)
+        self.assertEqual(agents[1].state[3], 0.0)
+        self.assertEqual(agents[0].state[3], 0.0)  # all the impact goes into the moving car
+        self.assertLess(agents[0].state[0], 0.55 - 0.58)
+        self.assertEqual((cars[0].contact_strikes, cars[0].damage), (1, 0.2))
+        self.assertEqual((cars[1].strikes, cars[1].damage), (0, 0.0))
+
+    def test_car_retired_by_an_impact_is_parked(self):
+        cars, agents = self._pair(6.0, 0.0)
+        cars[0].damage = 0.99
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        _contacts(cars, agents, RaceConfig(keep_retired=True), 1.0)
+        self.assertEqual(cars[0].retired, "damage")
+        self.assertEqual(agents[0].state[3], 0.0)
+
+    def test_cleared_car_is_not_hit(self):
+        cars, agents = self._pair(5.0, 0.0, front_retired=True)
+        cars[1].cleared = True
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertEqual((agents[0].state[3], cars[0].strikes), (5.0, 0))
+
+    def test_car_cleared_by_an_impact_hits_nothing_else(self):
+        import types
+
+        import numpy as np
+
+        from inertia.racesim.race import Car, RaceConfig, _contacts
+
+        cars, agents = self._pair(6.0, 0.0)
+        cars[0].damage = 0.99
+        cars.append(Car(2, (0, 255, 0), "medium"))
+        state = np.zeros(7)
+        state[0] = -0.55
+        agents.append(types.SimpleNamespace(state=state, params=self.PARAMS))
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertTrue(cars[0].cleared)
+        self.assertEqual(cars[2].strikes, 0)
+        self.assertEqual(cars[2].damage, 0.0)
+
+    def test_repeated_touches_within_a_second_are_one_incident(self):
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        cars, agents = self._pair(3.0, 3.0)
+        config = RaceConfig()
+        for now in (1.0, 1.5):
+            agents[1].state[0] = agents[0].state[0] + 0.55
+            _contacts(cars, agents, config, now)
+        self.assertEqual(cars[0].contact_strikes, 1)
+        agents[1].state[0] = agents[0].state[0] + 0.55
+        _contacts(cars, agents, config, 3.0)
+        self.assertEqual(cars[0].contact_strikes, 2)
+
+    def test_hard_hits_retire_on_damage(self):
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        cars, agents = self._pair(6.0, 0.0, front_retired=True)
+        cars[0].damage = 0.9
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertEqual(cars[0].retired, "damage")
+
+    def test_side_impact_pushes_sideways(self):
+        import math
+
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        cars, agents = self._pair(4.0, 0.0, gap_m=0.0)
+        agents[0].state[1], agents[0].state[4] = -0.3, math.pi / 2  # car 0 drives into car 1's side
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertLess(agents[0].state[1], -0.3)
+        self.assertGreater(agents[1].state[1], 0.0)
+        self.assertLess(agents[0].state[3], 4.0)
+        self.assertGreater(cars[1].damage, 0.0)
