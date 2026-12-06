@@ -8,7 +8,7 @@ Add new findings here, with how they were measured.
 | Camera | Where | Size | Look |
 | --- | --- | --- | --- |
 | Godot | Competition (portal, qualifying, race) and most of the dataset | 320×240 | Soft textures, thin white edge lines, no kerbs |
-| CPU renderer | Local `gp-sim` and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
+| CPU renderer | Local `gp-sim` laps and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
 
 - **Same geometry, different style.** Both cameras use a 100° horizontal field
   of view, 0.20 m height and 8° downward pitch (`simulation/grand_prix/pov.py`,
@@ -18,7 +18,7 @@ Add new findings here, with how they were measured.
   average Godot frames over 2×2 blocks and use local frames as they are. The
   difference that matters is how each renderer draws the track.
 - The local simulator could render 320×240 through `TimeTrialConfig.image_width`
-  and `image_height`, but `gp-sim lap` doesn't expose them, and the style stays the same.
+  and `image_height`, but the solo `lap` command doesn't expose them, and the style stays the same.
 - The local and `race_overtake` frames come from the same renderer: their mean RGB
   is (92, 111, 137) and (96, 113, 138).
 
@@ -40,7 +40,7 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
 - **Verified:** all 40 shard hashes match `manifest.json`, and the ZIP matches the
   release pinned in the template (SHA-256 and size).
 - **Skip `race_overtake` images for Godot training:** they are the CPU renderer.
-  They are useful for renderer-robust training together with local `gp-sim` data.
+  They are useful for renderer-robust training together with local solo-lap data.
 - **Steering labels are consistent:** always within ±0.4 rad, centred on 0.
 - **Target speed depends on the teacher,** not the track: caps of 3.2
   (`crash_recovery`, `demo_vision_lap`), 4.9 (`race_overtake`), 5.05

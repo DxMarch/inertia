@@ -59,13 +59,15 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | [TRAINING.md](docs/TRAINING.md) | The dataset release, shards and split, and training compute (Modal or local GPU) |
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
+| [RACESIM.md](docs/RACESIM.md) | Local solo races with tyres, pits, race rules and the Godot camera |
 | [IDEAS.md](docs/IDEAS.md) | Candidate approaches and parked ideas (e.g. Godot-rendered training data) |
 
 ## Local simulator
 
-The organizers' public simulator (`cognition-grand-prix-sim`, pinned in the
-`dev` group) provides `simulation.grand_prix.*` locally and runs solo laps on
-the four public circuits:
+The organizers' public simulator,
+[cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim) (pinned in the
+`dev` group), provides `simulation.grand_prix.*` locally, and `inertia.racesim` builds our race
+simulator on it. Solo laps on the four public circuits:
 
 ```sh
 uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
@@ -79,9 +81,13 @@ the competition:
   Godot camera (see [DATA.md](docs/DATA.md#cameras)). It is 160×120 instead of
   320×240; we average Godot frames down 2× so the model input is always 160×120.
 - No pit stops, tyres or opponents; solo laps only.
-- Local lap times are not competition results. Portal practice is still the
+- Local lap times are not competition results.
+- For races with tyres, pits, race rules and the Godot camera, use
+  `uv run python -m inertia.racesim` (see [RACESIM.md](docs/RACESIM.md)). Portal practice is still the
   official check before each lock.
 
-The full simulator stays private because it holds the hidden tracks. Never add a folder named
-`simulation/` at the repo root: it would shadow the real package on the
-official servers.
+The organizers' full race simulator stays private because it holds the hidden tracks. The race
+runner provides its `simulation.grand_prix.policy`, and race-time code imports the policy types
+from it. Never add
+a folder named `simulation/` at the repo root: it would shadow the real package on the official
+servers.
