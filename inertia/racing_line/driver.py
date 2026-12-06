@@ -95,7 +95,7 @@ class Driver(Baseline):
             if lap == 2 and prior[2] == 1:
                 expected = self._expected_length
                 if self._started_from_grid and (expected is None or abs(self._station - expected) < 0.15 * expected):
-                    self.track = build_track(self._station, self._samples, self._odometry)
+                    self.track = self._finish_map(expected)
                 self._samples.clear()
                 self._odometry.clear()
             self._station = self._offset = 0.0
@@ -129,6 +129,14 @@ class Driver(Baseline):
             steer, speed_target = target
         speed_target = min(speed_target, _traffic_cap(observation, steer, speed))
         return Action(steer, speed_target, camera.pit_request, camera.pit_compound)
+
+    def _finish_map(self, expected: float | None) -> Track | None:
+        distance = self._station
+        # Anchor lap one to the timing line at its end; the grid is behind it.
+        origin = max(0.0, distance - expected) if expected is not None else 0.0
+        samples = [(s - origin, k, width) for s, k, width in self._samples if s >= origin]
+        odometry = [(s - origin, k) for s, k in self._odometry if s >= origin]
+        return build_track(distance - origin, samples, odometry)
 
     def _follow(
         self, road: Corridor, centre: float, angle: float, curvature: float, speed: float, grip: float, camera: Action

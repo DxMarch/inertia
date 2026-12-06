@@ -11,6 +11,15 @@ from tests.racing_line.test_track import circle
 
 
 class RacingLineTest(unittest.TestCase):
+    def test_grid_rollout_is_not_part_of_the_periodic_lap(self):
+        driver = Driver()
+        driver._station = 103.0
+        driver._samples = [(2.0, 0.1, 1.8), (4.0, 0.2, 2.0), (104.0, 0.2, 2.0)]
+        driver._odometry = [(2.0, 0.1), (8.0, 0.2)]
+        with patch("inertia.racing_line.driver.build_track") as build:
+            driver._finish_map(100)
+        build.assert_called_once_with(100.0, [(1.0, 0.2, 2.0), (101.0, 0.2, 2.0)], [(5.0, 0.2)])
+
     def test_brakes_for_car_on_steered_path_before_it_is_directly_ahead(self):
         car = OpponentReading(valid=True, longitudinal_m=4.0, lateral_m=1.6, closing_speed_mps=5.0)
         obs = Observation(np.zeros((120, 160, 3), dtype=np.uint8), 6.5, 0, "race", opponents=(car,))
