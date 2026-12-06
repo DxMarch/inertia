@@ -33,7 +33,7 @@ let our own model drive, record where it goes wrong, and label the corrections
   320×240). Their Godot setup is in the private simulator, so we'd rebuild it.
 - Godot 4 plus a virtual display (`xvfb`) or GPU rendering on Modal.
 - A bridge that renders a frame from the simulator's car pose
-  (`simulation.grand_prix` physics) every control tick.
+  (`inertia.racesim.base` physics) every control tick.
 
 **Why parked:** about a day of work, and our scene would only approximate theirs.
 We already have ~56,000 real Godot frames, including recovery data.
