@@ -86,6 +86,7 @@ def _rollout_config(track: str, seed: int, grid_slot: int = OPPONENTS) -> RaceCo
 def _rollout(job: Rollout) -> tuple[Episode, dict[str, Any]]:
     weights, state, track, seed, grid_slot = job
     torch.set_num_threads(1)
+    torch.manual_seed(seed)
     model = ActorCritic()
     model.load_state_dict(state)
     config = _rollout_config(track, seed, grid_slot)
