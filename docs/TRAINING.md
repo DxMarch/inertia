@@ -149,3 +149,29 @@ Solo laps do not exercise race traffic, tyres or pit strategy, and their
 CPU-rendered camera differs from the official race view. The
 `benchmark.Evaluator` interface can also accept a separate race evaluator
 without changing registry artifacts or plug-ins.
+
+### Classical planner tuning
+
+```sh
+uv run python -m inertia.training.tune_cv_planner --run-dir runs/cv-planner-42
+```
+
+The search uses available CPU cores, capped at one worker per 2 GiB of
+available memory by default. It samples 16 parameter sets, then draws 8 local
+samples around the best. On Spielberg, Silverstone
+and Spa, it ranks clean completions first, then total lap time. The four
+fastest clean candidates are stress-tested at higher speed and lateral
+acceleration limits with a different camera seed. The selected candidate and
+the reference then run on all four circuits, including Zandvoort, with a
+fresh camera seed. See [DATA.md](DATA.md#local-laps) for the measured results.
+
+The gitignored `results.json` records each lap and the adoption decision.
+`PlannerParams()` preserves the untuned reference; `Driver()` uses the tuned
+`DEFAULT_PARAMS`. To rank both presets alongside other policies, publish
+their fixed parameters to the model registry (no search is run here):
+
+```sh
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy train cv-planner-untuned
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy train cv-planner-tuned
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy benchmark
+```

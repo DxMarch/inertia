@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from unittest.mock import patch
 import numpy as np
 from simulation.grand_prix.policy import Action
 
+from inertia.perception.cv_planner import DEFAULT_PARAMS, PlannerParams
 from inertia.training.benchmark import ReplayEvaluator, rank_models, render
 from inertia.training.dataset import Dataset, pool_frame, replay
 from inertia.training.factory import train_model
@@ -130,3 +132,18 @@ class FactoryTest(unittest.TestCase):
         rows, missing = rank_models({"mean": specs["mean"]}, self.models, evaluator, policies=["mean"])
         self.assertEqual([row.policy for row in rows], ["mean"])
         self.assertEqual(missing, [])
+
+    def test_benchmark_includes_both_classical_planner_presets(self):
+        specs = registry(["inertia.training.cv_planner_policy"])
+        presets = {"cv-planner-untuned": PlannerParams(), "cv-planner-tuned": DEFAULT_PARAMS}
+        for name, params in presets.items():
+            record = train_model(specs[name], self.dataset, self.models)
+            artifact = self.models.path(name, record.version) / "weights" / "planner.json"
+            self.assertEqual(json.loads(artifact.read_text()), asdict(params))
+        for name in ("mean", "speed-linear"):
+            train_model(specs[name], self.dataset, self.models)
+        rows, missing = rank_models(specs, self.models, ReplayEvaluator(self.dataset.test))
+        self.assertEqual(missing, [])
+        self.assertCountEqual([row.policy for row in rows], [*presets, "mean", "speed-linear"])
+        for row in rows:
+            self.assertEqual(row.evaluation.metrics["frames"], 4)
