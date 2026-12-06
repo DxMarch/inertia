@@ -1,5 +1,5 @@
-"""Official entry point."""
+"""Official entry point (`driver:Drive`). The runner imports this from the repo root."""
 
-from participants.baseline import Driver
+from inertia.driver import Driver
 
 Drive = Driver
