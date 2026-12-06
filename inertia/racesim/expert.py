@@ -320,10 +320,7 @@ class Expert:
             target_speed = min(target_speed, OFF_ROAD_SPEED_MPS)
         s_target = station + lookahead
         right, left = g.width_at(s_target)
-        raw = self._offset(s_target) + shift
-        offset = min(max(raw, -right + 0.1), left - 0.1)
-        if traffic_shift * (raw - offset) > 0:
-            offset = raw  # a car alongside keeps us wide: its clearance wins over the road edge
+        offset = min(max(self._offset(s_target) + shift, -right + 0.1), left - 0.1)
         tx, ty, _ = g.point_at(s_target, offset)
         dx, dy = tx - x, ty - y
         alpha = (math.atan2(dy, dx) - yaw + math.pi) % (2 * math.pi) - math.pi
