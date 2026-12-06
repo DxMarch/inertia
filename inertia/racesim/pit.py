@@ -6,6 +6,7 @@ centreline where the road is 1.33 m wide), serving (2.0 s stopped, fresh tyres a
 exiting (8.8 m, 2.65 s) and merging (11.2 m, 2.8 s) back to the centreline, leaving at 4.5 m/s.
 Only Silverstone's approach station is measured; the others are where the dataset's
 race_traffic_tyrewear shards show the 2 m/s limiter starting, and 30% of the lap elsewhere.
+Spa's 122 m is measured too (GP1 practice telemetry): lane on the right, merged by 185.9 m.
 """
 
 import math
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 
 from inertia.racesim.track import RaceTrack
 
-APPROACH_S = {"Silverstone": 84.0, "Spielberg": 120.0, "Spa": 134.0, "Zandvoort": 82.0}
+APPROACH_S = {"Silverstone": 84.0, "Spielberg": 120.0, "Spa": 122.0, "Zandvoort": 82.0}
 APPROACH_M, APPROACH_SPEED_MPS = 28.0, 2.17
 # The server's phases after the approach: (status, distance m, duration s).
 PHASES = (("entering", 15.9, 4.4), ("serving", 0.0, 2.0), ("exiting", 8.8, 2.65), ("merging", 11.2, 2.8))
@@ -36,27 +37,28 @@ _LANES: dict[str, PitLane] = {}
 
 def pit_lane(track: RaceTrack) -> PitLane:
     if track.name not in _LANES:
-        approach = APPROACH_S.get(track.name, 0.3 * track.length_m)
-        entry = (approach + APPROACH_M) % track.length_m
         box, length = PHASES[0][1], sum(d for _, d, _ in PHASES)
-        side = _lane_side(track, entry, length)
-        edge = float(track.geometry.width_at((entry + box) % track.length_m)[0 if side < 0 else 1])
-        _LANES[track.name] = PitLane(approach, entry, length, box, side * (edge + LANE_GAP_M))
+        approach = _clear_approach(track, APPROACH_S.get(track.name, 0.3 * track.length_m), length)
+        entry = (approach + APPROACH_M) % track.length_m
+        edge = float(track.geometry.width_at((entry + box) % track.length_m)[0])
+        _LANES[track.name] = PitLane(approach, entry, length, box, -(edge + LANE_GAP_M))
     return _LANES[track.name]
 
 
-def _lane_side(track: RaceTrack, entry: float, length: float) -> float:
-    """-1 (right of the road, as at Silverstone) unless the lane's tightest bend is too tight to
-    run inside it without folding; then +1/-1 puts the lane on that bend's outside."""
+def _clear_approach(track: RaceTrack, approach: float, length: float) -> float:
+    """Move the lane earlier until no bend along it is too tight to run inside (right of the road)
+    without folding: the server's lanes at Silverstone and Spa sit on the right and end before
+    the next tight right-hander."""
     g = track.geometry
-    turns = [
-        (g.point_at(entry + k + 1.0)[2] - g.point_at(entry + k)[2] + math.pi) % (2 * math.pi) - math.pi
-        for k in range(int(length) + 1)
-    ]
-    tightest = max(turns, key=abs)
-    if abs(tightest) * (2.0 * LANE_GAP_M + 2.0) > 1.0:  # radius under the lane's reach plus margin
-        return -math.copysign(1.0, tightest)
-    return -1.0
+    for back in range(int(0.25 * track.length_m)):
+        entry = approach - back + APPROACH_M
+        turns = (
+            (g.point_at(entry + k + 1.0)[2] - g.point_at(entry + k)[2] + math.pi) % (2 * math.pi) - math.pi
+            for k in range(int(length) + 1)
+        )
+        if all(turn * (2.0 * LANE_GAP_M + 2.0) > -1.0 for turn in turns):
+            return (approach - back) % track.length_m
+    return approach
 
 
 def lane_pose(track: RaceTrack, lane: PitLane, progress_m: float, start_lateral: float) -> tuple[float, float, float]:

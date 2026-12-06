@@ -38,7 +38,7 @@ LINE_WIDTH_M = 0.047  # fitted to the band's width in the dataset's onboard fram
 # value-noise frequency per texel). Gravel is ~2 cm stones; the road has the dataset's ~0.5 m blotches.
 GRAVEL_SPECKLE = (5.0, 0.6, 0.9)
 ROAD_MOTTLE = (12.0, 0.55, 0.12)
-SCENE_VERSION = 20  # bump when build_scene changes, to refresh cached scenes
+SCENE_VERSION = 21  # bump when build_scene changes, to refresh cached scenes
 # The dataset's onboard frames show grass right past the edge band, without the map's kerbs and
 # run-off (see docs/IDEAS.md).
 KERBS_AND_RUNOFF = False

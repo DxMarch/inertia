@@ -18,8 +18,11 @@ class PitLaneTest(unittest.TestCase):
                 heading = track.geometry.point_at(lane.entry_s + 0.25 * k)[2]
                 self.assertLess(abs((yaw - heading + math.pi) % (2 * math.pi) - math.pi), 0.6, name)
 
-    def test_silverstone_lane_is_right_of_the_road_as_measured(self):
-        self.assertLess(pit_lane(RaceTrack.load("Silverstone")).lateral_m, 0)
+    def test_lanes_are_right_of_the_road_as_measured(self):
+        for name in ("Silverstone", "Spielberg", "Spa", "Zandvoort"):
+            self.assertLess(pit_lane(RaceTrack.load(name)).lateral_m, 0, name)
+        spa = pit_lane(RaceTrack.load("Spa"))
+        self.assertEqual((spa.approach_s, round(spa.entry_s + spa.length_m, 1)), (122.0, 185.9))
 
 
 if __name__ == "__main__":
