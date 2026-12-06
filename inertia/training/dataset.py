@@ -73,8 +73,8 @@ def replay(shard: Shard) -> Iterator[tuple[Observation, Action, bool]]:
     for i, (frame, speed, label, episode, tick, tyre_wear) in enumerate(
         zip(frames, speeds, actions, episodes, ticks, wear, strict=True)
     ):
-        first = i == 0 or episode != episodes[i - 1] or tick <= ticks[i - 1]
-        previous = frames[i - 1] if not first and episode >= 0 and tick == ticks[i - 1] + 1 else None
+        first = i == 0 or episode < 0 or episode != episodes[i - 1] or tick <= ticks[i - 1]
+        previous = frames[i - 1] if not first and tick == ticks[i - 1] + 1 else None
         observation = Observation(
             frame,
             float(speed),

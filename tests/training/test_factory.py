@@ -7,6 +7,7 @@ from types import ModuleType
 from unittest.mock import patch
 
 import numpy as np
+from simulation.grand_prix.policy import Action
 
 from inertia.training.benchmark import ReplayEvaluator, rank_models, render
 from inertia.training.dataset import Dataset, pool_frame, replay
@@ -76,6 +77,25 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(record.seed, 123)
         self.assertEqual(record.manifest_sha256, self.dataset.manifest_sha256)
         self.assertEqual(record.metrics["frames"], 4)
+
+    def test_replay_resets_driver_between_independent_poses(self):
+        shard = self.dataset.test[0]
+        arrays = shard.load()
+        arrays["episode_ids"] = np.array([1, -1, -1, 2])
+        np.savez_compressed(shard.path, **arrays)
+
+        class StatefulDriver:
+            used = False
+
+            def drive(self, observation):
+                if self.used or observation.previous_frame is not None:
+                    raise AssertionError("state carried between independent poses")
+                self.used = True
+                return Action(observation.speed_mps * 0.05, observation.speed_mps + 1)
+
+        evaluation = ReplayEvaluator((shard,))(StatefulDriver)
+        self.assertEqual(evaluation.metrics["frames"], 4)
+        self.assertAlmostEqual(evaluation.score, 0.0)
 
     def test_registry_keeps_versions_fetches_and_does_not_publish_failed_training(self):
         spec = registry()["mean"]
