@@ -57,7 +57,6 @@ from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear
 WEAR_PER_M_SHORT, WEAR_PER_M_LONG, SHORT_RACE_LAPS = 0.0005, 0.00022, 8
 WEAR_LATERAL_BASE, WEAR_LATERAL_LOAD = 1.337, 0.238
 CONTACT_GAP_S = 1.0
-WALL_RESET_GRACE_S = 0.2
 WALL_CLEARANCE_M = 0.2  # a car that hits the wall is put back this far inside the road edge (assumption)
 RESTITUTION = 0.2  # car-to-car impacts: share of the closing speed that bounces back
 DAMAGE_PER_MPS = 0.04  # damage per m/s of closing speed (a 5 m/s hit ~ a wall hit's 20%)
@@ -775,8 +774,8 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float) -> None:
                 impulse = (1 + RESTITUTION) * closing / (inv_me + inv_them)
                 _set_speed(me, v_me[0] - impulse * inv_me * nx, v_me[1] - impulse * inv_me * ny)
                 _set_speed(them, v_them[0] + impulse * inv_them * nx, v_them[1] + impulse * inv_them * ny)
-            if min(now - car.last_wall_hit, now - other.last_wall_hit) < WALL_RESET_GRACE_S:
-                continue  # an overlap made by putting a car back from the wall is nobody's contact
+            if now in (car.last_wall_hit, other.last_wall_hit):
+                continue  # the overlap was made this step by putting a car back from the wall: nobody's contact
             for c, partner in ((car, other), (other, car)):
                 if c.retired or c.finished_at is not None:
                     continue

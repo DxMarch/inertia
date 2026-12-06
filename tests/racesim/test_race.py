@@ -178,6 +178,10 @@ class ContactTest(unittest.TestCase):
         cars[1].last_wall_hit = 1.0
         _contacts(cars, agents, RaceConfig(), 1.0)
         self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(0, 0.0), (0, 0.0)])
+        cars, agents = self._pair(3.0, 1.0)
+        cars[1].last_wall_hit = 1.0
+        _contacts(cars, agents, RaceConfig(), 1.1)  # a later hit on the car that was reset still counts
+        self.assertEqual([c.contact_strikes for c in cars], [1, 1])
 
     def test_touching_cars_are_pushed_apart(self):
         from inertia.racesim.race import _overlap
