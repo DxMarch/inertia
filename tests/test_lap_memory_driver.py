@@ -98,6 +98,22 @@ class LapMemoryDriverTest(unittest.TestCase):
                 self.assertEqual(memory.drive(observation(0, 2)), learned.drive(observation(0, 2)))
 
     @patch("inertia.learned_driver.Perception")
+    def test_defers_to_learned_edge_recovery(self, model):
+        memory, learned = Driver(), LearnedDriver()
+        memory.load(Path("weights"))
+        learned.load(Path("weights"))
+        model.return_value.predict.return_value = (0.0, 0.0)
+        with patch("inertia.learned_driver._edge_recovery", return_value=(0.02, 5.5)):
+            self.assertEqual(memory.drive(observation(0, 1)), learned.drive(observation(0, 1)))
+        for tick in range(1, 160):
+            memory.drive(observation(tick, 1))
+        lap_two = observation(160, 2)
+        self.assertGreater(memory.drive(lap_two).target_speed_mps, learned.drive(lap_two).target_speed_mps)
+        with patch("inertia.learned_driver._edge_recovery", return_value=(0.02, 5.5)):
+            recovering = observation(161, 2)
+            self.assertEqual(memory.drive(recovering), learned.drive(recovering))
+
+    @patch("inertia.learned_driver.Perception")
     def test_rejects_incomplete_first_lap_and_missing_lap_signal(self, model):
         model.return_value.predict.return_value = (0.0, 0.0)
         memory, learned = Driver(), LearnedDriver()

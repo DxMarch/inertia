@@ -83,6 +83,7 @@ model factory benchmark using the Modal registry artifacts,
 laps (4/4 valid, 281.62 s total) and fourth in teacher replay (score
 0.132736, steering MAE 0.04223 rad, target-speed MAE 1.702 m/s). The
 controller is tuned for lap time, not teacher speed agreement.
+
 The original policy collided on Spa in the Modal factory run. With the same
 weights, seed 0 and a 130 s solo cutoff, the recovery guard completed all four
 circuits. The continuous two-lap test from [PR #18](https://github.com/DxMarch/inertia/pull/18)
@@ -124,15 +125,15 @@ Each JSON row reports both lap times, track-limit excursions and contacts
 (a solo wall collision ends the run). A null time means the lap did not finish.
 This test supplies a lap counter but no opponents, tyre wear or pit stops.
 
-With the checkpoint above and seed 0, both policies matched on lap one and
-completed it cleanly on all four circuits. Lap two:
+With the checkpoint above, the learned road-edge recovery guard and seed 0,
+both policies matched on lap one and finished both laps on all four circuits
+with no contacts or excursions. Local lap-two times:
 
-| Circuit | Learned | Lap memory | Excursions (learned / memory) | Contacts (learned / memory) |
-| --- | ---: | ---: | ---: | ---: |
-| Spielberg | 54.49 s | 52.80 s | 0 / 0 | 0 / 0 |
-| Silverstone | 76.50 s | 75.73 s | 0 / 0 | 0 / 0 |
-| Spa | DNF | DNF | 0 / 0 | 1 / 1 |
-| Zandvoort | DNF | DNF | 0 / 1 | 1 / 1 |
+| Circuit | Learned | Lap memory | Delta (memory − learned) |
+| --- | ---: | ---: | ---: |
+| Spielberg | 55.71 s | 56.21 s | +0.50 s |
+| Silverstone | 79.99 s | 80.68 s | +0.69 s |
+| Spa | 91.69 s | 90.16 s | −1.53 s |
+| Zandvoort | 60.29 s | 60.17 s | −0.12 s |
 
-Memory saved 2.46 seconds across the two shared finishes but did not improve
-completion and added an excursion at Zandvoort. It remains opt-in.
+Memory saved 0.46 seconds in total, but slowed two circuits. It remains opt-in.

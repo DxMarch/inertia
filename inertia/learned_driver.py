@@ -80,6 +80,13 @@ class Driver(BaselineDriver):
         return Action(steer, speed, pit_request, pit_compound)
 
     def _adjust_speed(
-        self, observation: Observation, steer: float, curvature: float, grip: float, live_speed: float, *, recovering: bool
+        self,
+        observation: Observation,
+        steer: float,
+        curvature: float,
+        grip: float,
+        live_speed: float,
+        *,
+        recovering: bool,
     ) -> float:
         return live_speed
