@@ -205,13 +205,45 @@ uv run --group train python -m inertia.training --backend modal benchmark --form
 
 The solo table still goes to stdout. Each entrant starts fourth against three
 medium bots for three laps on each public circuit, with seeds 0 and 1. Modal
-runs each artifact/circuit/seed separately. The race table ranks fewest
-disqualifications first, then best average finishing position (P5 for a DNF
-or DSQ in the four-car field), then lowest mean penalty-adjusted finish time.
+runs each artifact/circuit/seed separately. The race table ranks most scoring
+finishes first, then fewest disqualifications, best average finishing position
+(P5 for a DNF or DSQ in the four-car field), and lowest mean penalty-adjusted
+finish time. Scoring finishes require a stop and two dry compounds. For
+classified finishes that scored zero, `unscored_no_stop` counts those without
+a stop and `unscored_after_stop` counts those that stopped without satisfying
+the compound rule.
 Individual results include raw and adjusted time, position, retirement,
 track-limit, wall and contact strikes, and penalty seconds. The fifth strike
 disqualifies a car; car contacts and the third track-limit breach add 5 s each.
-Scoring finishes additionally require a stop and two dry compounds.
 
-The team's NumPy camera differs from the official race view; bot opponents
-and CPU inference timings do not reproduce portal race conditions.
+The benchmark's NumPy camera defaults to the garage-style `Look.dataset()`.
+Use `--race-look server` to reproduce the earlier benchmark's seeded server-style
+look. The race CSV/Markdown includes a `race_look` column and race JSON records
+the look on each job. Neither NumPy look reproduces the official camera,
+and bot opponents and CPU inference timings do not reproduce portal race conditions.
+
+### Classical planner tuning
+
+```sh
+uv run python -m inertia.training.tune_cv_planner --run-dir runs/cv-planner-42
+```
+
+The search uses available CPU cores, capped at one worker per 2 GiB of
+available memory by default. It samples 16 parameter sets, then draws 8 local
+samples around the best. On Spielberg, Silverstone and Spa, it ranks clean
+completions first, then total lap time. The four
+fastest clean candidates are stress-tested at higher speed and lateral
+acceleration limits with a different camera seed. The selected candidate and
+the reference then run on all four circuits, including Zandvoort, with a
+fresh camera seed. See [DATA.md](DATA.md#local-laps) for the measured results.
+
+The gitignored `results.json` records each lap and the adoption decision.
+`PlannerParams()` preserves the untuned reference; `Driver()` uses the tuned
+`DEFAULT_PARAMS`. To rank both presets alongside other policies, publish
+their fixed parameters to the model registry (no search is run here):
+
+```sh
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy train cv-planner-untuned
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy train cv-planner-tuned
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy benchmark
+```

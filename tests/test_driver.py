@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -81,6 +82,49 @@ class OfficialDriveTest(unittest.TestCase):
             selector.write_text("unknown")
             with self.assertRaisesRegex(ValueError, "unknown policy in policy.txt"):
                 driver.load(weights)
+
+    def test_all_selectable_policies_request_a_second_dry_compound_until_served(self):
+        def load_imitation(policy, weights_dir):
+            policy._infer = lambda frame, state: (0.0, 0.5)
+
+        policies = ("cv-planner-tuned", "cv-planner-untuned", "learned-perception", "lap-memory", "e2e-imitation")
+        dry_compounds = {"soft", "medium", "hard"}
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("inertia.learned_driver.Perception") as perception,
+            patch.object(ImitationDriver, "load", autospec=True, side_effect=load_imitation),
+        ):
+            perception.return_value.predict.return_value = (0.0, 0.0)
+            weights = Path(root)
+            for name in policies:
+                with self.subTest(policy=name):
+                    (weights / "policy.txt").write_text(name)
+                    driver = Drive()
+                    driver.load(weights)
+                    starting = driver.choose_starting_tyre({"total_laps": 10})
+                    self.assertIn(starting, dry_compounds)
+
+                    observation = race_observation(lap=9, wear=0.0, stop_served=False, compound=starting)
+                    first = driver.drive(observation)
+                    self.assertTrue(first.pit_request)
+                    self.assertIn(first.pit_compound, dry_compounds - {starting})
+
+                    pending = replace(
+                        observation.situation, pit_requested=True, pit_compound_requested=first.pit_compound
+                    )
+                    held = driver.drive(replace(observation, tick=101, situation=pending))
+                    self.assertTrue(held.pit_request)
+                    self.assertEqual(held.pit_compound, first.pit_compound)
+
+                    served = replace(
+                        pending,
+                        pit_requested=False,
+                        mandatory_stop_served=True,
+                        tyre_compound=first.pit_compound,
+                        compounds_used=(starting, first.pit_compound),
+                        two_compound_satisfied=True,
+                    )
+                    self.assertFalse(driver.drive(replace(observation, tick=102, situation=served)).pit_request)
 
 
 class DriverTest(unittest.TestCase):

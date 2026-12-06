@@ -101,11 +101,14 @@ def rank_models(
     return ranked, sorted(selected - found)
 
 
-def render(results: list[Result], fmt: str, *, score_label: str = "score") -> str:
+def render(
+    results: list[Result], fmt: str, *, score_label: str = "score", metadata: dict[str, str] | None = None
+) -> str:
+    metadata = metadata or {}
     fields = list(dict.fromkeys(key for row in results for key in row.evaluation.metrics))
-    header = ["rank", "policy", "version", score_label, *fields]
+    header = ["rank", "policy", "version", score_label, *metadata, *fields]
     rows = [
-        [str(i), row.policy, row.version, f"{row.evaluation.score:.6f}"]
+        [str(i), row.policy, row.version, f"{row.evaluation.score:.6f}", *metadata.values()]
         + [f"{row.evaluation.metrics[key]:.6g}" if key in row.evaluation.metrics else "" for key in fields]
         for i, row in enumerate(results, 1)
     ]
