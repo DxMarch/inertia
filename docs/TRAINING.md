@@ -156,9 +156,11 @@ caps following speed and the existing tyre strategy requests pit stops. The
 curriculum cycles through the public training circuits: three two-lap races
 against one easy bot, then nine three-lap races against three medium bots.
 Training races use a lap-two pit window. Zandvoort stays held out. After
-updates 3, 9 and 12, deterministic driving on the
+updates 3, 9 and 12, deterministic driving on the unaugmented race camera on the
 training circuits selects the checkpoint with the most solo laps completed,
 then the fewest strikes and most distance covered against three medium bots.
+Rollouts use the race camera with seeded brightness, contrast and small
+pixel shifts on the actor input. The camera planner sees the original frame.
 The simulator pin is the `SIM_TAG, SIM_COMMIT, SIM_DIGEST` tuple in
 `inertia/training/garage_ppo.py`; the digest must match the tagged simulator
 files in the training checkout. The trainer writes the latest weights and

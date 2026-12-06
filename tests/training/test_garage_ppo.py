@@ -12,6 +12,25 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 @unittest.skipUnless(HAS_TORCH, "requires uv sync --group train")
 class GaragePPOTest(unittest.TestCase):
+    def test_residual_augmentation_is_seeded_and_does_not_change_the_frame(self):
+        import torch
+
+        from inertia.training import garage_ppo
+
+        frame = np.arange(120 * 160 * 3, dtype=np.uint8).reshape(120, 160, 3)
+        original = frame.copy()
+        model = garage_ppo.ActorCritic()
+        device = torch.device("cpu")
+        normal = garage_ppo.Collector(model, device, garage_ppo.Episode(0))
+        one = garage_ppo.ResidualCollector(model, device, garage_ppo.Episode(0), seed=4)
+        two = garage_ppo.ResidualCollector(model, device, garage_ppo.Episode(0), seed=4)
+        augmented = one.image_features(frame)
+        np.testing.assert_array_equal(augmented, two.image_features(frame))
+        np.testing.assert_array_equal(frame, original)
+        self.assertEqual(augmented.shape, normal.image_features(frame).shape)
+        self.assertEqual(augmented.dtype, np.uint8)
+        self.assertFalse(np.array_equal(augmented, normal.image_features(frame)))
+
     def test_residual_curriculum_excludes_held_out_tracks_in_both_stages(self):
         import torch
 

@@ -157,9 +157,12 @@ class Collector(Driver):
         self.episode.finish_distance = float(race_info["track_length_m"]) * int(race_info["total_laps"])
         return super().choose_starting_tyre(race_info)
 
+    def image_features(self, frame: np.ndarray) -> np.ndarray:
+        return camera_features(frame)
+
     @torch.no_grad()
     def drive(self, observation: Observation) -> Action:
-        image = camera_features(observation.frame)
+        image = self.image_features(observation.frame)
         traffic = traffic_features(observation)
         mean, value = self.model(
             torch.as_tensor(image, device=self.device)[None],
@@ -182,6 +185,21 @@ class Collector(Driver):
 
 
 class ResidualCollector(Collector):
+    def __init__(self, model: ActorCritic, device: torch.device, episode: Episode, *, seed: int) -> None:
+        super().__init__(model, device, episode)
+        rng = np.random.default_rng(seed)
+        self.brightness = float(rng.uniform(-10, 10))
+        self.contrast = float(rng.uniform(0.9, 1.1))
+        self.dy, self.dx = (int(value) for value in rng.integers(-1, 2, size=2))
+
+    def image_features(self, frame: np.ndarray) -> np.ndarray:
+        image = super().image_features(frame)
+        height, width = image.shape[:2]
+        padded = np.pad(image, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        shifted = padded[1 + self.dy : 1 + self.dy + height, 1 + self.dx : 1 + self.dx + width]
+        adjusted = (shifted.astype(np.float32) - 127.5) * self.contrast + 127.5 + self.brightness
+        return np.asarray(np.clip(np.rint(adjusted), 0, 255), dtype=np.uint8)
+
     def action(self, observation: Observation, latent: Tensor) -> Action:
         return residual_action(observation, latent, self._pit(observation))
 
@@ -361,7 +379,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             start_light_count=0,
         )
         ep = Episode(config.grid_slot)
-        result = run_race(ResidualCollector(model, device, ep), config, on_tick=ep.on_tick)
+        result = run_race(ResidualCollector(model, device, ep, seed=config.seed), config, on_tick=ep.on_tick)
         ep.finish(result)
         ppo_update(model, optimizer, [ep], device)
         races.append(
@@ -391,6 +409,8 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
                     "simulator_commit": SIM_COMMIT,
                     "simulator_tree_sha256": SIM_DIGEST,
                     "device": str(device),
+                    "renderer": "numpy",
+                    "augmented_actor_input": True,
                     "races": races,
                     "checkpoints": checkpoints,
                     "selected_update": selected_update,
