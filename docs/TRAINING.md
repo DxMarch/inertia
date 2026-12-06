@@ -61,7 +61,28 @@ uv run modal volume ls inertia-dataset /gp-dataset
 ```
 
 Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
-How to launch a training job will be documented with the Modal app itself.
+
+### End-to-end imitation
+
+Train one CNN to predict steering and target speed from the cropped onboard
+camera, current speed, tyre wear (zero when absent), and count of cars ahead.
+Training mixes both renderers and augments colours and horizontal reflections.
+Zandvoort is not used for fitting or checkpoint selection; the trainer reports
+held-out MAE and RMSE for both outputs, overall and by renderer. Pit and tyre
+decisions still use the baseline strategy.
+
+```sh
+uv run modal run -m inertia.training.modal_e2e_imitation --run e2e-imitation-seed42
+uv run modal volume get inertia-runs /e2e-imitation-seed42/e2e-imitation.pt <weights-dir>/e2e-imitation.pt
+# Or train on a local GPU after uv sync --group train:
+uv run --group train python -m inertia.training.e2e_imitation --output <weights-dir>
+uv run --group train gp-sim lap --track spielberg --policy . \
+  --entry-point inertia.perception.e2e_imitation:Drive --weights-dir <weights-dir>
+```
+
+Only `e2e-imitation.pt` is staged for inference; `metrics.json` is an experiment
+output, not a weight file. The alternate entry point runs on CPU and does not
+change the default submission driver.
 
 ## Evaluation
 
