@@ -8,7 +8,7 @@ import numpy as np
 from simulation.grand_prix.policy import Action, CarState, Observation, RaceSituation
 
 from inertia.driver import CONFIG_FILE, Driver
-from tests.perception.test_learned_policy import write_checkpoint
+from tests.policy.test_cnn import write_checkpoint
 
 
 def race_observation(*, lap: int, wear: float, stop_served: bool, compound: str = "medium") -> Observation:

@@ -1,6 +1,6 @@
 """Race-time driver behind the official `driver:Drive` entry point.
 
-The NumPy camera CNN in `inertia.perception.learned_policy` drives; it needs
+The NumPy camera CNN in `inertia.policy.cnn` drives; it needs
 `inertia.weights.npz` in the weights directory. Its steering is smoothed (EMA plus a
 rate limit), its speed is scaled by `speed_gain` and by grip, then clamped to
 `[lost_speed, speed_cap]`. An optional `driver_config.json` next to the weights
@@ -19,7 +19,7 @@ from typing import Any
 
 from simulation.grand_prix.policy import Action, Observation
 
-from inertia.perception.learned_policy import LearnedPolicy
+from inertia.policy.cnn import LearnedPolicy
 from inertia.strategy.tyre_strategy import choose_starting_tyre, recommend_pit_action
 
 CONFIG_FILE = "driver_config.json"

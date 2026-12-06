@@ -28,7 +28,7 @@ keeping, but never edit it without the team's explicit approval.
 ## Repository layout
 
 - `driver.py` is the official entry point and must bind `Drive` by name.
-- Our code lives in `inertia/` (`perception/`, `strategy/`, `training/`).
+- Our code lives in `inertia/` (`policy/`, `strategy/`, `training/`).
 - The contestant template is inspiration only, not a base we keep in sync.
   Code adapted from it starts with a comment linking the original file; change
   it freely.

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from inertia.perception.learned_policy import CHECKPOINT, FORMAT, LearnedPolicy, load_checkpoint
+from inertia.policy.cnn import CHECKPOINT, FORMAT, LearnedPolicy, load_checkpoint
 
 CROP = [40, 120, 0, 160]  # pooled rows 40..120, all columns: 80x160
 STRIDES = [4, 2]

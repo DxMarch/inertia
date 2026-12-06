@@ -6,7 +6,7 @@ How the official runner calls our driver. Source: the template's
 ## Lifecycle
 
 1. The runner imports `Drive` from `driver.py` at the repo root. Our `Drive` is
-   `inertia.driver.Driver`: the camera CNN in `inertia/perception/learned_policy.py`
+   `inertia.driver.Driver`: the camera CNN in `inertia/policy/cnn.py`
    plus rule-based tyre and pit strategy. See [Weights](#weights).
 2. It constructs `Drive()` with no arguments and calls `load(weights_dir)` once,
    with the staged Hugging Face tree (or `None`).
