@@ -188,7 +188,12 @@ class ResidualCollector(Collector):
 
 
 def ppo_update(
-    model: ActorCritic, optimizer: torch.optim.Optimizer, episodes: list[Episode], device: torch.device
+    model: ActorCritic,
+    optimizer: torch.optim.Optimizer,
+    episodes: list[Episode],
+    device: torch.device,
+    *,
+    anchor_weight: float = 0.0,
 ) -> None:
     def batch(key: str, dtype: torch.dtype) -> Tensor:
         return torch.as_tensor(np.concatenate([getattr(ep, key) for ep in episodes]), device=device, dtype=dtype)
@@ -216,6 +221,9 @@ def ppo_update(
             policy_loss = -(surrogate * controlled).sum() / controlled.sum().clamp_min(1)
             value_loss = (value - returns[indices]).square().mean()
             loss = policy_loss + 0.25 * value_loss - 0.002 * dist.entropy().sum(-1).mean()
+            if anchor_weight:
+                drift = mean.tanh().square().mean(dim=-1)
+                loss = loss + anchor_weight * (drift * controlled).sum() / controlled.sum().clamp_min(1)
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)

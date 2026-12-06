@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> None:
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--gpu", help="Modal GPU type (e.g. A10G); omit for CPU")
     train.add_argument("--resume-actor", type=Path, help="local residual PPO actor checkpoint")
+    train.add_argument("--learned-base", type=Path, help="local PR #17 checkpoint for learned-residual-ppo")
     commands.add_parser("list")
     fetch = commands.add_parser("fetch")
     fetch.add_argument("policy")
@@ -53,6 +54,10 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"unknown policy {args.policy!r}; choices: {', '.join(sorted(specs))}")
         if args.resume_actor is not None and args.policy != "garage-residual-ppo":
             parser.error("--resume-actor is only supported by garage-residual-ppo")
+        if args.learned_base is not None and (args.backend != "local" or args.policy != "learned-residual-ppo"):
+            parser.error("--learned-base is only supported by local learned-residual-ppo training")
+        if args.backend == "local" and args.policy == "learned-residual-ppo" and args.learned_base is None:
+            parser.error("local learned-residual-ppo training requires --learned-base")
         if args.backend == "modal":
             import modal
 
@@ -67,7 +72,12 @@ def main(argv: list[str] | None = None) -> None:
             if args.gpu is not None:
                 parser.error("--gpu is for --backend modal; local device selection is up to the trainer")
             record = train_model(
-                specs[args.policy], Dataset.open(args.dataset), models, args.seed, resume_actor=args.resume_actor
+                specs[args.policy],
+                Dataset.open(args.dataset),
+                models,
+                args.seed,
+                resume_actor=args.resume_actor,
+                learned_base=args.learned_base,
             )
         print(json.dumps(asdict(record), indent=2))
     elif args.command == "list":

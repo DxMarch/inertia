@@ -177,6 +177,31 @@ uv run python -m inertia.training --backend modal --plugin inertia.training.gara
     --lap-details data/residual-races.json
 ```
 
+#### Residual PPO over PR #17
+
+`learned-residual-ppo` freezes PR #17's learned perception driver and uses its
+unaugmented action and pit decision as the base. The garage-warm-started actor
+begins at zero correction. PPO penalizes squared normalized mean corrections,
+and the applied deltas never exceed 0.012 rad or 0.25 m/s. Only the actor's
+rollout inputs receive the residual brightness, contrast and pixel-shift
+augmentation.
+
+Rollouts use three medium opponents and the v5 NumPy dataset look. Checkpoints
+are compared with the exact teacher artifact on Spielberg, Spa and Silverstone
+at seeds 12, 23 and 34; Zandvoort stays out of rollout training and selection.
+A candidate must match or improve the teacher's scoring finishes **and** have
+strictly fewer strikes. If none qualifies, the published `weights/` directory
+contains only the teacher. `challenger/actor.pt` is kept separately for
+benchmarking, not selected automatically. See `training.json` for the teacher
+identity, validation totals and per-race simulator pin.
+
+```sh
+uv run python -m inertia.training --backend modal --plugin inertia.training.learned_ppo train learned-residual-ppo --gpu T4
+```
+
+For local training, pass `--learned-base /path/to/learned-perception.pt` from
+`learned-perception/20261206-0938-learned-v2` in the model registry.
+
 ## Evaluation
 
 Evaluate offline on Zandvoort, then drive local laps with our simulator

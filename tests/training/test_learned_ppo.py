@@ -1,0 +1,59 @@
+import importlib.util
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from simulation.grand_prix.policy import Action
+
+HAS_TORCH = importlib.util.find_spec("torch") is not None
+
+
+@unittest.skipUnless(HAS_TORCH, "requires uv sync --group train")
+class LearnedPPOTest(unittest.TestCase):
+    def test_correction_is_bounded_and_keeps_pit_action(self):
+        import torch
+
+        from inertia.perception.learned_residual import SPEED_DELTA_MPS, STEERING_DELTA_RAD, correct
+
+        base = Action(0.2, 4.0, True, "soft")
+        self.assertEqual(correct(base, torch.zeros(2)), base)
+        action = correct(base, torch.tensor([100.0, -100.0]))
+        self.assertAlmostEqual(action.steering_rad, base.steering_rad + STEERING_DELTA_RAD)
+        self.assertAlmostEqual(action.target_speed_mps, base.target_speed_mps - SPEED_DELTA_MPS)
+        self.assertTrue(action.pit_request)
+        self.assertEqual(action.pit_compound, "soft")
+
+    def test_checkpoint_requires_at_least_as_many_scores_and_strictly_fewer_strikes(self):
+        from inertia.training.learned_ppo import beats_base
+
+        base = (5, 8)
+        self.assertTrue(beats_base((5, 7), base))
+        self.assertTrue(beats_base((6, 7), base))
+        self.assertFalse(beats_base((4, 7), base))
+        self.assertFalse(beats_base((6, 8), base))
+
+    def test_validation_pairs_all_training_tracks_with_each_seed(self):
+        from inertia.training import learned_ppo
+
+        with patch.object(learned_ppo, "run_race", return_value={}) as run, patch.object(learned_ppo, "BaseDriver"):
+            for track in learned_ppo.VALIDATION_TRACKS:
+                for seed in learned_ppo.VALIDATION_SEEDS:
+                    learned_ppo._evaluate((Path("base"), track, seed, False))
+        configs = [call.args[1] for call in run.call_args_list]
+        self.assertEqual({c.track.casefold() for c in configs}, {"spielberg", "spa", "silverstone"})
+        self.assertEqual(len({(c.track, c.seed) for c in configs}), 9)
+        self.assertTrue(all(c.opponents == 3 and not c.random_look and c.pit_window == (2, 2) for c in configs))
+
+    def test_missing_residual_uses_unmodified_teacher_action(self):
+        from inertia.perception.learned_residual import Driver, LearnedDriver
+
+        expected = Action(-0.1, 2.0, True, "medium")
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(LearnedDriver, "load"),
+            patch.object(LearnedDriver, "drive", return_value=expected),
+        ):
+            driver = Driver()
+            driver.load(Path(folder))
+            self.assertIs(driver.drive(object()), expected)

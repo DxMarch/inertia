@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import modal
 from modal.types import FileEntryType
 
+from inertia.perception.learned import CHECKPOINT
 from inertia.training.benchmark import ReplayEvaluator, Result, rank_models
 from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
@@ -36,13 +37,23 @@ image = (
 def train_remote(policy: str, plugins: list[str], seed: int, resume_actor: bytes | None = None) -> ModelRecord:
     dataset_volume.reload()
     model_volume.reload()
+    learned_base = None
+    if policy == "learned-residual-ppo":
+        from inertia.training.learned_ppo import BASE_VERSION
+
+        learned_base = model_root / "learned-perception" / BASE_VERSION / "weights" / CHECKPOINT
     with TemporaryDirectory() as temp:
         source = None
         if resume_actor is not None:
             source = Path(temp) / "actor.pt"
             source.write_bytes(resume_actor)
         record = train_model(
-            registry(plugins)[policy], Dataset.open(dataset_root), ModelRegistry(model_root), seed, resume_actor=source
+            registry(plugins)[policy],
+            Dataset.open(dataset_root),
+            ModelRegistry(model_root),
+            seed,
+            resume_actor=source,
+            learned_base=learned_base,
         )
     model_volume.commit()
     return record
