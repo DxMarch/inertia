@@ -61,14 +61,17 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
 
 ## Local laps
 
-Baseline `driver:Drive` (`cv_planner` steering), `uv run gp-sim lap`, default seed:
+Classical planner [tuning validation](TRAINING.md#classical-planner-tuning)
+with the public CPU simulator, camera seed 2 and a 130 s cutoff. Both presets
+finished all four laps with zero track-limit excursions.
 
-| Circuit | Length | Lap | Excursions |
-| --- | --- | --- | --- |
-| Spielberg | 343 m | 77.0 s | 0 |
-| Silverstone | 471 m | 105.5 s | 0 |
-| Spa | 560 m | 127.0 s | 0 |
-| Zandvoort | 345 m | 78.9 s | 0 |
+| Circuit | Untuned | Tuned |
+| --- | ---: | ---: |
+| Spielberg | 77.11 s | 60.41 s |
+| Silverstone | 105.47 s | 83.29 s |
+| Spa | 126.93 s | 99.85 s |
+| Zandvoort (held out) | 78.58 s | 62.36 s |
+| **Total** | **388.09 s** | **305.91 s** |
 
-Portal practice attempts have a 130 s simulated cutoff, so a driver this slow
-barely completes a lap at Spa.
+The tuned planner reduced total lap time by 21.2%. These results do not cover
+the official Godot camera, traffic, tyres or pits; check in portal practice.
