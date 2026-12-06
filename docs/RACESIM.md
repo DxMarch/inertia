@@ -72,17 +72,6 @@ With `--opponent-policy` every opponent is a separate instance of that driver, w
 camera and observations. Smarter bots (difficulty levels, racing lines, passing) are parked on
 the `devin/1796536992-race-bots` branch.
 
-## Latency on an H100
-
-Local latency depends on this machine, so the deadline is off by default. To time a
-driver on the race's hardware class, race four copies of it on a Modal H100 (uses your
-Modal credits; every car's `drive()` runs at the same time on each tick):
-
-```sh
-RACESIM_POLICY=<policy dir> RACESIM_WEIGHTS=<weights dir> \
-    uv run modal run inertia/racesim/modal_latency.py --track spielberg --seconds 60
-```
-
 ## Approximations
 
 The organizers' race simulator is private, so these are our guesses, to be checked
