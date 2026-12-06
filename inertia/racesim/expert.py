@@ -200,6 +200,8 @@ class Expert:
             side = 0.0 if turn else (1.0 if room_left > room_right else -1.0)
             if turn and self.skill.defend and (room_left if turn > 0 else room_right) > 0.6:
                 side = turn
+            if side and gap < 1.0:  # already overlapping it: pass on the side we are on, never across it
+                side = math.copysign(1.0, lateral - car.lateral_m)
             if self.passing:  # already alongside: commit to the side we picked
                 side = math.copysign(1.0, self.pass_side + self._offset(station) - car.lateral_m)
             if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and side:
