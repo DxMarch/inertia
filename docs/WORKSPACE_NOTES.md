@@ -4,7 +4,6 @@
 > simulator checkout, staged weights and MLflow). It is the running log of the rules, constraints and
 > decisions behind our entries, kept as it was during the event. Paths refer to that workspace, not to
 > this repo. Experiment reports: `eval/reports/`. Every official entry: `docs/SUBMISSIONS.md`.
-
 # inertia: Cognition Grand Prix entry (momenTUM hackathon)
 
 Build an AI driver that sees the track through its car's camera and drives it. Drivers
@@ -172,9 +171,9 @@ This is a standing instruction from the user: it counts as asking in words for s
 
 ## Decisions GP3 to GP6 (2026-12-06)
 
-Goal for every choice: championship points. Points need a finish plus a valid pit stop on two compounds, so reliability came first. Entries: `docs/SUBMISSIONS.md`. Reports: `eval/reports/`.
+Goal for every choice: championship points. Points need to be on track at the flag plus a valid pit stop on two compounds, so reliability came first. Entries: `docs/SUBMISSIONS.md`. Reports: `eval/reports/`.
 
-- **GP2 rerun lesson:** clean but too slow (d1, gain 0.7, qualified 6th of 7) and not classified. Too slow scores 0 too.
+- **GP2 rerun:** clean but slow (d1, gain 0.7, qualified 6th of 7). Still running at the cutoff with the pit done, rescored as P3 for 15 points. Lesson: stay on track with the stop served, every classified place scores.
 - **Model: d2-all at gain 0.95.** Overnight benchmark vs bots: clean in 16/16 normal-bot races, 15/16 hard-bot races, 10/10 held-out circuits. d3 (DAgger on race-camera frames) was cleaner solo but crashed in 6 to 9 of 16 bot races. d3 on faster teacher labels (la14/la16) and d4 were no better. Lap memory gave a small gain on public tracks only. Not used.
 - **Adaptive speed gain** (code `9f161db`): +step per clean lap, -0.1 per new track-limit strike, frozen at 2 strikes. Sim: 14 to 34 s faster per 10-lap race than fixed 0.95, fewer black flags under strict limits.
 - **Stall fix:** organizer rule, below 0.25 m/s for 20 s retires the car. Our traffic layer stopped behind stopped cars (`traffic_min_speed` 0). Set to 1.0, steering-around bias left off (it caused stalls). Sim: stall DNFs 8/8 to 0/8 with stopped cars ahead, 2/8 to 0/8 in normal races.
