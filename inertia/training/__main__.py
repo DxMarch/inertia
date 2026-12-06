@@ -101,12 +101,13 @@ def main(argv: list[str] | None = None) -> None:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
         if not rows:
             parser.error("no trained artifacts to benchmark; run train first")
-        if args.lap_details is not None:
-            args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
         if args.offline_only:
             print(render(rows, args.format), end="")
         else:
-            print(render(rank_laps(rows, laps), args.format, score_label="offline_score"), end="")
+            print(render(rank_laps(rows, laps), args.format, score_label="offline_score"), end="", flush=True)
+        if args.lap_details is not None:
+            args.lap_details.parent.mkdir(parents=True, exist_ok=True)
+            args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
 
 
 if __name__ == "__main__":

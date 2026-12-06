@@ -1,17 +1,46 @@
+import json
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
 from simulation.grand_prix.policy import Action, Observation
 
+from inertia.training.__main__ import main
 from inertia.training.benchmark import Evaluation, Result
 from inertia.training.policies import PolicySpec, train_mean
 from inertia.training.solo import LapResult, lap_jobs, rank_laps, run_solo_lap
 
 
 class SoloTest(unittest.TestCase):
+    def test_cli_prints_leaderboard_before_saving_details_and_creates_parent(self):
+        row = Result("mean", "v1", Evaluation(0.1, {}))
+        output = StringIO()
+
+        def run_lap(job, specs, models, cutoff):
+            return LapResult(job, "completed", True, True, 40, 40, 0, 100, 100, 20, 0.1, 0.2, 0.3)
+
+        with (
+            TemporaryDirectory() as temp,
+            patch("inertia.training.__main__.Dataset.open"),
+            patch("inertia.training.__main__.rank_models", return_value=([row], [])),
+            patch("inertia.training.__main__.run_registered_lap", side_effect=run_lap),
+            redirect_stdout(output),
+        ):
+            details = Path(temp) / "data" / "laps.json"
+            main(["benchmark", "--lap-details", str(details)])
+            self.assertEqual(len(json.loads(details.read_text())), 4)
+            self.assertIn("| 1 | mean |", output.getvalue())
+            output.truncate(0)
+            output.seek(0)
+            with self.assertRaises(OSError):
+                main(["benchmark", "--lap-details", str(details / "nested.json")])
+            self.assertIn("| 1 | mean |", output.getvalue())
+
     def test_rank_prefers_valid_laps_then_time_and_progress_over_offline(self):
         rows = [
             Result(policy, "v1", Evaluation(score, {}))
