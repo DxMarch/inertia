@@ -14,8 +14,7 @@ repo must never be gated. Later pushes don't change a submitted entry.
 ## Weights
 
 - The weights repo holds only what `load(weights_dir)` reads, at its root.
-  The starter driver accepts exactly one of `grand-prix.weights.npz`,
-  `rookie.weights.npz`, `track.weights.npz` or `toy.weights.json`.
+  The current baseline driver needs no weights and ignores staged files.
 - Upload one Hugging Face commit per trained model:
   `uvx --from huggingface_hub hf upload brooom/inertia-weights <folder> . --commit-message "<message>"`.
 - The commit message names the experiment and the GitHub SHA the weights were
@@ -25,7 +24,7 @@ repo must never be gated. Later pushes don't change a submitted entry.
 ## Code
 
 - Experiments get their own GitHub branch; merge what proves itself into `main`.
-- CI (ruff, mypy, selftest) must pass on the submitted commit.
+- CI (ruff, mypy, unit tests, a local Spielberg lap) must pass on the submitted commit.
 
 ## Round checklist
 

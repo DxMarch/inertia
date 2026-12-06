@@ -25,7 +25,7 @@ train = [
 ]
 
 [tool.uv]
-# The official runner imports `driver:Drive` and `participants` straight from
+# The official runner imports `driver:Drive` and `inertia` straight from
 # the source tree root, so this project is not built or installed as a package.
 package = false
 
@@ -42,8 +42,6 @@ explicit = true
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-# Template starter code: kept unchanged as reference, so not linted.
-extend-exclude = ["participants"]
 
 [tool.ruff.lint]
 select = [
@@ -57,7 +55,7 @@ select = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["inertia", "participants", "driver"]
+known-first-party = ["inertia", "driver"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -67,12 +65,6 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 warn_return_any = true
 no_implicit_optional = true
-
-
-# Template starter code: imported but not type-checked.
-[[tool.mypy.overrides]]
-module = ["participants.*"]
-follow_imports = "skip"
 
 # The organizers' public simulator ships no py.typed marker; analyse it anyway so
 # mypy checks our use of Observation, Action and the rest.

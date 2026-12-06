@@ -1,12 +1,13 @@
+# Adapted from the contestant starter template:
+# https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/b03340c80fa4426d79a4a534d29c8717a916f951/participants/cv_planner.py
+
 """Camera geometry and speed planning for the official solo time trial."""
 
-from functools import lru_cache
 import math
+from functools import lru_cache
 
 import numpy as np
-
 from simulation.grand_prix.policy import Action, Observation
-
 
 _DISTANCES = np.arange(1.0, 10.25, 0.25)
 _LATERAL = np.linspace(-7.0, 7.0, 561)
@@ -18,8 +19,9 @@ _REACTION_S = 0.25
 
 
 @lru_cache(maxsize=4)
-def _ground_pixels(height: int, width: int, hfov_deg=100, pitch_deg=8, camera_height=0.20,
-                   camera_forward=0.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _ground_pixels(
+    height: int, width: int, hfov_deg=100, pitch_deg=8, camera_height=0.20, camera_forward=0.0
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     focal = width / (2 * math.tan(math.radians(hfov_deg / 2)))
     pitch = math.radians(pitch_deg)
     distance = _DISTANCES - camera_forward
@@ -37,9 +39,9 @@ def _centerline(frame: np.ndarray, calibration=()) -> tuple[np.ndarray, np.ndarr
     road = visible & (np.abs(red - green) <= 23) & (np.abs(blue - green) <= 26)
     road &= (green >= 14) & (green <= 245)
 
-    centers = []
+    centers: list[float] = []
     previous = 0.0
-    for strip, in_view in zip(road, visible):
+    for strip, in_view in zip(road, visible, strict=True):
         edges = np.flatnonzero(np.diff(strip, prepend=False, append=False))
         gaps = edges[2::2] - edges[1:-1:2]
         join = np.flatnonzero(gaps <= 5)
@@ -59,8 +61,7 @@ def _centerline(frame: np.ndarray, calibration=()) -> tuple[np.ndarray, np.ndarr
         if low == first and high == last:
             minimum_center = high - _HALF_WIDTH
             maximum_center = low + _HALF_WIDTH
-            center = (np.clip(previous, minimum_center, maximum_center)
-                      if minimum_center <= maximum_center else previous)
+            center = np.clip(previous, minimum_center, maximum_center) if minimum_center <= maximum_center else previous
         elif low == first:
             center = high - _HALF_WIDTH
         elif high == last:
@@ -71,7 +72,7 @@ def _centerline(frame: np.ndarray, calibration=()) -> tuple[np.ndarray, np.ndarr
             break
         centers.append(center)
         previous = center
-    return _DISTANCES[:len(centers)], np.asarray(centers)
+    return _DISTANCES[: len(centers)], np.asarray(centers)
 
 
 def _target_speed(x: np.ndarray, y: np.ndarray, current_speed: float) -> float:

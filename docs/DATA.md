@@ -12,7 +12,7 @@ Add new findings here, with how they were measured.
 
 - **Same geometry, different style.** Both cameras use a 100° horizontal field
   of view, 0.20 m height and 8° downward pitch (`simulation/grand_prix/pov.py`,
-  and the template's `cv_planner`). The horizon sits at 40–42% of the image
+  and `inertia/perception/cv_planner.py`). The horizon sits at 40–42% of the image
   height in both: rows 95–101 of 240 in Godot, row 51 of 120 locally.
 - **Model input is always 160×120.** 320×240 is exactly 2× 160×120, so we
   average Godot frames over 2×2 blocks and use local frames as they are. The
@@ -30,7 +30,7 @@ Add new findings here, with how they were measured.
   Silverstone, orange-brown at Spa and Zandvoort, sometimes changing within a lap.
   Hidden circuits may look different again, so augment colours.
 - **The road is the common signal:** dark grey against lighter ground in both
-  renderers. The template's `cv_planner` finds road as pixels with R ≈ G ≈ B.
+  renderers. Our baseline `cv_planner` finds road as pixels with R ≈ G ≈ B.
 - **Other cars** are small red-and-black shapes near the horizon.
 
 ## Dataset
@@ -61,7 +61,7 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
 
 ## Local laps
 
-Template `cv_planner`, `uv run gp-sim lap`, default seed:
+Baseline `driver:Drive` (`cv_planner` steering), `uv run gp-sim lap`, default seed:
 
 | Circuit | Length | Lap | Excursions |
 | --- | --- | --- | --- |

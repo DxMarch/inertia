@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def ruff(*args: str) -> subprocess.CompletedProcess[str]:
-    # --force-exclude keeps excluded paths (the template's participants/) untouched.
+    # --force-exclude respects ruff's configured excludes.
     return subprocess.run(["ruff", *args, "--force-exclude", file], capture_output=True, text=True)
 
 

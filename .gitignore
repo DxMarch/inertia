@@ -224,19 +224,13 @@ __marimo__/
 
 # Cognition Grand Prix: keep weights, datasets and run outputs out of the source repo
 # (weights go to the Hugging Face model repo; GitHub tree limit is 100 MiB)
-/toy.weights.json
 /weights/
-*.weights.json
 *.npz
 *.pt
 *.pth
 *.safetensors
 *.zip
 /data/
-gp-dataset/
-gp-training/
-gp-weights/
-simulation/out/
 
 # Personal Claude Code settings (shared settings live in .claude/settings.json)
 .claude/settings.local.json

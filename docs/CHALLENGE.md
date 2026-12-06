@@ -39,7 +39,7 @@ and its race runs live during the last pitch slot.
 
 ## Pit stops
 
-- There is a pit window (laps 2–9 in the template's default 10-lap race). The
+- There is a pit window (laps 2–9 in the default 10-lap race). The
   driver sees it in `observation.situation.pit_window_open`.
 - The driver requests a stop with `Action(..., pit_request=True, pit_compound="hard")`.
   The stop happens at the next pit entry, and the car leaves on fresh tyres of
@@ -58,4 +58,4 @@ and its race runs live during the last pitch slot.
   The full simulator stays private because it contains the hidden tracks.
 - **Compute:** no team GPU; each member has Modal credits, and we may train
   locally if we get a good GPU. Official runs get an H100, though the
-  template's drivers run NumPy on CPU (see [DRIVER.md](DRIVER.md)).
+  baseline driver runs NumPy on CPU (see [DRIVER.md](DRIVER.md)).

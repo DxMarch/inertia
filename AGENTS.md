@@ -28,9 +28,10 @@ keeping, but never edit it without the team's explicit approval.
 ## Repository layout
 
 - `driver.py` is the official entry point and must bind `Drive` by name.
-- Our code lives in `inertia/` (`perception/`, `strategy/`, `training/`, `tools/`).
-- `participants/` is the template's starter code. Treat it as reference and
-  don't edit it, so upstream template updates can be copied in cleanly.
+- Our code lives in `inertia/` (`perception/`, `strategy/`, `training/`).
+- The contestant template is inspiration only, not a base we keep in sync.
+  Code adapted from it starts with a comment linking the original file; change
+  it freely.
 - The runner imports from the repo root without installing anything: no
   `src/` layout, and nothing may rely on the project being installed.
 - Race-time code must never import from `inertia/training/`.
@@ -38,22 +39,23 @@ keeping, but never edit it without the team's explicit approval.
 ## Checks
 
 - Before committing, run `uv run ruff check .`, `uv run ruff format .` and
-  `uv run mypy`. CI runs the same checks plus the starter selftest.
+  `uv run mypy`. CI runs the same checks plus the unit tests and a local
+  Spielberg lap.
 
 ## Docs
 
-- Docs describe this repo and how we work, not the template. Link to the
-  template's docs at the pinned commit for anything else instead of copying them.
+- Docs describe this repo and how we work. For the organizers' rules and
+  contract, link to their repos at a pinned commit instead of copying them.
 - Keep docs concise and current: when a change affects documented behaviour,
   update the docs in the same commit.
 
-## Template updates
+## Upstream changes
 
-- The README records the template commit we are based on. At the start of a
-  substantial task, compare it with
-  `git ls-remote https://github.com/Zakee47/cognition-grand-prix-contestant-template HEAD`.
-  If it changed, summarise the upstream changes and propose updates; don't merge
-  them without approval.
+- The README records the template commit we last checked, and `pyproject.toml`
+  pins the simulator. At the start of a substantial task, compare both with
+  `git ls-remote <repo> HEAD`. If either changed, summarise changes to rules,
+  the policy contract or the simulator and propose updates; don't adopt them
+  without approval.
 
 ## Submission constraints
 

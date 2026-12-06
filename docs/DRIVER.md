@@ -6,7 +6,8 @@ How the official runner calls our driver. Source: the template's
 ## Lifecycle
 
 1. The runner imports `Drive` from `driver.py` at the repo root. Our `Drive` is
-   `inertia.driver.Driver`, which currently reuses the template's starter driver.
+   `inertia.driver.Driver`: currently the camera-only `cv_planner` plus rule-based
+   tyre and pit strategy, needing no weights.
 2. It constructs `Drive()` with no arguments and calls `load(weights_dir)` once,
    with the staged Hugging Face tree (or `None`).
 3. Before a race it may call `choose_starting_tyre(race_info) -> "soft" | "medium" | "hard"`.

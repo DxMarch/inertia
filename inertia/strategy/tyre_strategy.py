@@ -1,3 +1,6 @@
+# Adapted from the contestant starter template:
+# https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/b03340c80fa4426d79a4a534d29c8717a916f951/participants/tyre_strategy.py
+
 """F1-style tyre compound and pit strategy helpers for contestant policies.
 
 Policies can replace or fine-tune these decisions using their own learned models.
@@ -7,7 +10,8 @@ hardcoded track names.
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
+from typing import Any
 
 COMPOUNDS = ("soft", "medium", "hard")
 
@@ -64,7 +68,7 @@ def _stint_score(
     return total
 
 
-def choose_starting_tyre(race_info: Mapping[str, object]) -> str:
+def choose_starting_tyre(race_info: Mapping[str, Any]) -> str:
     """Select the starting dry compound ('soft', 'medium', or 'hard') for a race."""
     available = tuple(race_info.get("available_compounds") or COMPOUNDS)
     specs = race_info.get("compounds") or DEFAULT_COMPOUND_SPECS
@@ -84,9 +88,8 @@ def choose_starting_tyre(race_info: Mapping[str, object]) -> str:
             for pit_lap in range(pit_start, max(pit_start, pit_end) + 1):
                 stint1 = pit_lap
                 stint2 = max(1, total_laps - pit_lap)
-                score = (
-                    _stint_score(first, stint1, track_length_m, track_deg, total_laps, specs)
-                    + _stint_score(second, stint2, track_length_m, track_deg, total_laps, specs)
+                score = _stint_score(first, stint1, track_length_m, track_deg, total_laps, specs) + _stint_score(
+                    second, stint2, track_length_m, track_deg, total_laps, specs
                 )
                 if score > best_score:
                     best_score = score
@@ -105,10 +108,7 @@ def choose_pit_compound(
     two_compound_satisfied: bool = False,
 ) -> str:
     """Pick the best tyre compound to fit at a pit stop for the remaining laps."""
-    candidates = [
-        c for c in COMPOUNDS
-        if two_compound_satisfied or c not in compounds_used or len(COMPOUNDS) == 1
-    ]
+    candidates = [c for c in COMPOUNDS if two_compound_satisfied or c not in compounds_used or len(COMPOUNDS) == 1]
     if not candidates:
         candidates = [c for c in COMPOUNDS if c != current_compound] or ["medium"]
     best = candidates[0]
@@ -143,7 +143,9 @@ def recommend_pit_action(observation, *, track_length_m: float = 400.0) -> tuple
     last_window_lap = situation.lap >= max(2, situation.total_laps - 1)
     near_cliff = wear >= spec["cliff_wear"] - 0.08
     must_serve = not situation.mandatory_stop_served or not satisfied
-    should_pit = (must_serve and (near_cliff or last_window_lap)) or (wear >= spec["cliff_wear"] + 0.05 and remaining >= 2)
+    should_pit = (must_serve and (near_cliff or last_window_lap)) or (
+        wear >= spec["cliff_wear"] + 0.05 and remaining >= 2
+    )
     if not should_pit:
         return False, None
 

@@ -3,4 +3,3 @@
 from inertia.driver import Driver
 
 Drive = Driver
-drive = Drive()

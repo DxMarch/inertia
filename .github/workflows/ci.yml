@@ -33,6 +33,9 @@ jobs:
       - name: Mypy
         run: uv run mypy
 
-      # The only runtime check that works without the organizers' simulator.
-      - name: Starter selftest
-        run: uv run python -m participants.selftest
+      - name: Unit tests
+        run: uv run python -m unittest
+
+      # A full solo lap of our driver:Drive in the organizers' public simulator.
+      - name: Local lap (Spielberg)
+        run: uv run gp-sim lap --track spielberg --policy .

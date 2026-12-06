@@ -1,1 +1,0 @@
-"""Grand Prix participant starter."""
