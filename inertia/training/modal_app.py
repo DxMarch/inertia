@@ -27,7 +27,7 @@ image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git")
     .uv_sync(str(Path(__file__).resolve().parents[2]), groups=["dev", "train"])
-    .add_local_python_source("inertia")
+    .add_local_python_source("inertia", ignore=[])
 )
 
 
