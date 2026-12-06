@@ -26,7 +26,12 @@ surfaces and track-limit test. Everything below is added on top.
 ## Circuits
 
 `--track` takes the organizers' four bundled circuits plus any added under
-`inertia/racesim/data/circuits/`. Add one from a TUM-format survey
+`inertia/racesim/data/circuits/`. That folder holds the other 21 circuits of the
+[TUM racetrack database](https://github.com/TUMFTM/racetrack-database/tree/e59595d1f3573b30d1ded6a08984935b957688e0)
+(LGPL-3.0, see `LGPL-3.0.txt` there): Austin, BrandsHatch, Budapest, Catalunya, Hockenheim, IMS,
+Melbourne, MexicoCity, Montreal, Monza, MoscowRaceway, Norisring, Nuerburgring, Oschersleben,
+Sakhir, SaoPaulo, Sepang, Shanghai, Sochi, Suzuka and YasMarina. List them with
+`uv run python -m inertia.racesim.circuits list`; `--track` is case-insensitive. Add one from a TUM-format survey
 (`x_m,y_m,w_tr_right_m,w_tr_left_m` at real scale, e.g. from the
 [TUM racetrack database](https://github.com/TUMFTM/racetrack-database)):
 

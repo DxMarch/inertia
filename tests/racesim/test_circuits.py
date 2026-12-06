@@ -50,5 +50,17 @@ class AddedCircuitTest(unittest.TestCase):
             circuits.add_circuit(Path("Spa.csv"))
 
 
+class BundledTumCircuitsTest(unittest.TestCase):
+    def test_every_added_circuit_has_its_files(self) -> None:
+        names = circuits.added_circuits()
+        self.assertGreaterEqual(len(names), 21)
+        for name in names:
+            for suffix in (".yaml", ".png", "_centerline.csv", "_runoff.json"):
+                self.assertTrue((circuits.CIRCUITS_DIR / name / f"{name}{suffix}").is_file(), f"{name}{suffix}")
+
+    def test_an_added_circuit_loads(self) -> None:
+        self.assertEqual(RaceTrack.load("monza").name, "Monza")
+
+
 if __name__ == "__main__":
     unittest.main()
