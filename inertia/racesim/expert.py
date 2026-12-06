@@ -123,6 +123,7 @@ class Expert:
 
     def __post_init__(self) -> None:
         self.recovering = False
+        self.passing = False
         skill = self.skill
         full = racing_line(self.track, kerbs=skill.kerbs) if skill.racing_line > 0 else np.zeros(1)
         base = skill.racing_line * full if skill.racing_line > 0 else np.zeros(len(self.track.curvature))
@@ -199,14 +200,16 @@ class Expert:
             side = 0.0 if turn else (1.0 if room_left > room_right else -1.0)
             if turn and self.skill.defend and (room_left if turn > 0 else room_right) > 0.6:
                 side = turn
-            if self.pass_side:  # already alongside: commit to the side we picked
+            if self.passing:  # already alongside: commit to the side we picked
                 side = math.copysign(1.0, self.pass_side + self._offset(station) - car.lateral_m)
             if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and side:
                 self.pass_side = car.lateral_m + side * 0.42 - self._offset(station)  # step out beside it
+                self.passing = True
         elif self.pass_side and not any(-1.0 < t.gap_m < 0.8 and abs(t.lateral_m - lateral) < 0.6 for t in traffic):
             self.pass_side *= 0.9  # rejoin the line once clear
             if abs(self.pass_side) < 0.02:
                 self.pass_side = 0.0
+                self.passing = False
         # a car alongside: hold at least a car's width of lateral room, never squeeze it
         alongside = [t for t in traffic if -0.65 < t.gap_m < 0.65 and abs(t.lateral_m - lateral) < 0.45]
         if alongside:
