@@ -232,6 +232,7 @@ __marimo__/
 *.pth
 *.safetensors
 *.zip
+/data/
 gp-dataset/
 gp-training/
 gp-weights/

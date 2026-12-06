@@ -57,7 +57,7 @@ repository is private, so we can't run local laps, generate camera data or run
 `check_submission` locally. The official servers provide `simulation` at run
 time. Until we have access:
 
-- train from the garage dataset (extract it outside the repo, e.g. `~/gp-dataset`);
+- train from the garage dataset, extracted to `data/gp-dataset/` (gitignored);
 - evaluate offline on a held-out circuit;
 - test on the track only in the 15-minute portal practice before each lock.
 
@@ -72,7 +72,7 @@ Each round pins two exact commits in the [team garage](https://cognition-grand-p
 | Artifact | Repository root URL | Commit |
 | --- | --- | --- |
 | Source | `https://github.com/DxMarch/inertia` | Full 40-character SHA |
-| Weights | `https://huggingface.co/DxMarch/inertia` | Full 40-character SHA |
+| Weights | `https://huggingface.co/brooom/inertia-weights` | Full 40-character SHA |
 
 - Weights live only in the Hugging Face model repo, at its root. The driver
   loads a single checkpoint file from there. Limits: 100 MiB total, 25 MiB per
