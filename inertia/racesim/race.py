@@ -256,7 +256,8 @@ def run_race(
                         lap = car.lap(length)
                         steer, target = car.expert.control(px, py, pyaw, float(speeds[car.index]), car.station, lap)
                         car.control = (steer, _follow(car, target, cars, speeds, length))
-                        _bot_pit(car, lap, config, length)
+                        box_lap = max(1, int((car.travelled + pit_lane(track).box_m) // length) + 1)
+                        _bot_pit(car, box_lap, config, length)  # decide for the lap the next box falls on
                 active = [car for car in policy_cars if not car.retired and car.finished_at is None or car.index == ego]
                 observations = {}
                 for car in active:
@@ -371,7 +372,10 @@ def _strike(car: Car, config: RaceConfig) -> None:
 
 
 def _bot_pit(car: Car, lap: int, config: RaceConfig, length: float) -> None:
-    """Bots stop once, near their compound's wear cliff or on the last lap of the pit window."""
+    """Bots stop once, near their compound's wear cliff or on the last lap of the pit window.
+
+    `lap` is the lap the car reaches the box on if it takes the next pit entry.
+    """
     first, last = config.pit_window
     if car.stops or car.pit_requested or not first <= lap <= last:
         return
