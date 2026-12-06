@@ -2,8 +2,9 @@
 
 ## Dataset
 
-The garage dataset, extracted to `data/gp-dataset/` (gitignored). Don't publish
-or mirror it, and never upload it with weights.
+Download the archive from the [team garage](https://cognition-grand-prix.vercel.app/garage),
+verify its SHA-256 below, and extract it to `data/gp-dataset/` (gitignored).
+Don't publish or mirror it, and never upload it with weights.
 
 | Pinned release | |
 | --- | --- |
@@ -51,8 +52,9 @@ uv run modal setup                   # browser login
 uv run modal profile current         # check it's your workspace with the credits
 ```
 
-Upload the dataset to a Modal Volume once per workspace, so jobs don't
-re-upload 2.4 GB. It stays private to that workspace:
+Check `uv run modal volume ls inertia-dataset /gp-dataset/shards` first. If all
+40 shards are already present, reuse the volume. Otherwise, upload the
+extracted dataset once per workspace; it stays private:
 
 ```sh
 uv run modal volume create inertia-dataset
