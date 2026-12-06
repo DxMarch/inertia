@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,11 +9,22 @@ import numpy as np
 from simulation.grand_prix.policy import Observation
 
 from inertia.policy.cnn_driver import CONFIG_FILE, Driver
+from inertia.training.paths import REPO
 from inertia.training.run_laps import CNN_ENTRY_POINT, lap_entry_point, lap_weights
 from tests.policy.test_cnn import write_checkpoint
 
 
 class RunLapsTest(unittest.TestCase):
+    def test_cli_starts_without_simulator_or_model_dependencies(self):
+        result = subprocess.run(
+            [sys.executable, "-E", "-S", "-m", "inertia.training.run_laps", "--help"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--entry-point", result.stdout)
+
     def test_infers_cnn_entry_point_only_for_cnn_weights_and_compatible_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "source"

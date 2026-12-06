@@ -18,13 +18,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from inertia.perception.learned import CHECKPOINT as PERCEPTION_CHECKPOINT
-from inertia.policy.cnn import CHECKPOINT as CNN_CHECKPOINT
-from inertia.policy.cnn_driver import CONFIG_FILE
 from inertia.training.paths import REPO, TRACKS, WORK
 
 CNN_ENTRY_POINT = "inertia.policy.cnn_driver:Driver"
 SUBMISSION_ENTRY_POINT = "driver:Drive"
+CNN_CHECKPOINT = "inertia.weights.npz"
+PERCEPTION_CHECKPOINT = "learned-perception.pt"
+CNN_CONFIG_FILE = "driver_config.json"
 
 
 def gp_sim() -> Path:
@@ -51,10 +51,10 @@ def lap_weights(weights: Path | None, entry_point: str, destination: Path) -> Pa
         return weights
     destination.mkdir()
     shutil.copyfile(weights / CNN_CHECKPOINT, destination / CNN_CHECKPOINT)
-    config_path = weights / CONFIG_FILE
+    config_path = weights / CNN_CONFIG_FILE
     config = json.loads(config_path.read_text()) if config_path.is_file() else {}
     config["practice_probe"] = False
-    (destination / CONFIG_FILE).write_text(json.dumps(config))
+    (destination / CNN_CONFIG_FILE).write_text(json.dumps(config))
     return destination
 
 

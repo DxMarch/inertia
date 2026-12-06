@@ -445,6 +445,8 @@ uv run mlflow ui --backend-store-uri sqlite:///runs/mlflow/mlflow.db
 staged weights are for the CNN only. Otherwise it uses `driver:Drive`; pass
 `--entry-point` to override this choice. CNN laps disable the practice probe in
 a temporary copy of the weights and config so all timed actions are driving actions.
+Set `GP_SIM` to the `gp-sim` executable in a separate simulator environment
+if it isn't installed in the environment running `run_laps`.
 
 The rollout tools switch the practice probe off, since rollouts use the `practice` phase.
 The simulator camera is not the race's Godot camera, so DAgger frames come from a
