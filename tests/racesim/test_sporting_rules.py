@@ -11,9 +11,11 @@ from inertia.racesim.race import (
     _advance,
     _QualifyingLaps,
     _results,
+    race_info,
     run_race,
 )
 from inertia.racesim.track import RaceTrack
+from inertia.strategy.tyre_strategy import choose_starting_tyre
 
 
 class SportingRulesTest(unittest.TestCase):
@@ -38,6 +40,19 @@ class SportingRulesTest(unittest.TestCase):
         self.assertEqual(car.strikes, 1)
         self.assertEqual(car.penalty_s, 0)
         self.assertIsNone(car.retired)
+
+    def test_qualifying_tyre_choice_has_no_race_pit_window(self):
+        early = RaceConfig(laps=2, pit_window=(1, 1), track_degradation=0.5)
+        late = RaceConfig(laps=2, pit_window=(9, 9), track_degradation=0.5)
+        early_info = race_info(early, self.track, qualifying=True)
+        late_info = race_info(late, self.track, qualifying=True)
+        self.assertEqual(early_info, late_info)
+        self.assertNotIn("pit_window_start_lap", early_info)
+        self.assertNotIn("pit_window_end_lap", early_info)
+        self.assertFalse(early_info["mandatory_pit"])
+        with patch("inertia.strategy.tyre_strategy._stint_score", return_value=1.0) as stint_score:
+            choose_starting_tyre(early_info)
+        self.assertEqual([call.args[1] for call in stint_score.call_args_list], [2, 2, 2])
 
     def test_penalty_for_three_excursions_changes_classification(self):
         car = Car(0, (0, 0, 0), "medium")
