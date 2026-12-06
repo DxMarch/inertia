@@ -1,65 +1,59 @@
-# Cognition Grand Prix: challenge overview
+# The challenge
 
-Build an AI driver that sees the track through its car's onboard camera and
-drives it. Our driver races every other team's over six Grands Prix, and
-points add up to a championship.
-
-Full timetable: https://cognition-grand-prix.vercel.app/#schedule
+We build an AI driver that drives a simulated race car from its onboard camera.
+It races every other team's driver over six Grands Prix, and points add up to a
+championship. Timetable: https://cognition-grand-prix.vercel.app/#schedule
 
 ## Rounds
 
-| Round | Circuit | Notes |
+| Round | Circuit | Training data |
 | --- | --- | --- |
-| 1 | Austria (Spielberg) | Covered by training data |
-| 2 | Britain (Silverstone) | Covered by training data |
-| 3 | Belgium (Spa) | Covered by training data |
-| 4 | Netherlands (Zandvoort) | Covered by training data (held out in the expanded dataset's split) |
-| 5 | Hidden circuit | Not revealed before race day |
-| 6 | Hidden circuit | Not revealed before race day |
+| 1 | Austria (Spielberg) | Yes |
+| 2 | Britain (Silverstone) | Yes |
+| 3 | Belgium (Spa) | Yes |
+| 4 | Netherlands (Zandvoort) | Yes (the dataset's held-out test circuit) |
+| 5 | Hidden | No, revealed on race day |
+| 6 | Hidden | No, revealed on race day |
 
-The driver must **generalise** to unseen circuits, not memorise laps.
-
-- First practice opens at 6pm SF time on the first evening of the hackathon.
-- The final round locks at 1pm SF time on Sunday, when hacking ends.
-- The final race runs live during the last pitch slot.
-
-## Getting started
-
-1. Create a team on the portal or join one with its code.
-2. Start from the [starter template](https://github.com/Zakee47/cognition-grand-prix-contestant-template).
-   It has a working starter car, the training data download and a submission check
-   (`participants/check_submission.py`).
-3. Train the driver and test it in practice.
-4. Before each round locks, submit:
-   - a public GitHub repo URL with its full 40-character commit SHA, and
-   - a Hugging Face model repo URL with its full commit SHA.
-
-   The organizers run exactly those commits, so later pushes don't change the entry.
-
-## Hardware
-
-- Every official run (practice, qualifying, race) gets one NVIDIA H100 80GB.
-  Note: the template README says race policies share a single H100.
-- The driver must return an action within **50 ms** per step, or the car misses
-  that step. Practice and qualifying use 100 ms. The deadline is wall-clock time
-  and includes transport.
-- Run `check_submission.py` before submitting.
+The driver must generalise to unseen circuits, not memorise laps. First practice
+opens at 6pm SF time on Saturday 5 December; the final round locks at 1pm SF time on Sunday
+and its race runs live during the last pitch slot.
 
 ## Each round
 
-1. **Practice** opens 15 minutes before the lock. The car runs alone on its own
-   H100, with full telemetry (speed, inputs, tyre wear, damage, pit stops).
-2. **Lock:** submissions lock at the round's deadline. One submission per round.
-3. **Qualifying:** each car runs alone for a timed lap. Lap times set the grid.
-4. **Race:** every car runs together on one shared clock.
-5. **Results** and highlights go up on the portal, and the leaderboard updates.
+1. **Practice** opens 15 minutes before the lock. Our car runs alone on the real
+   simulator and we get telemetry (speed, inputs, tyre wear, damage, pit stops).
+   We can replace the submission until the lock.
+2. **Lock:** one submission per round, pinning a GitHub commit and a Hugging Face
+   commit (see [SUBMITTING.md](SUBMITTING.md)).
+3. **Qualifying:** each car drives one timed lap alone. Lap times set the grid.
+4. **Race:** all cars together. Results and the leaderboard go up on the portal.
 
 ## Race rules
 
-1. Every car must make **at least one pit stop**, or it scores zero.
-2. Tyres wear and cars take damage from contact, so strategy matters.
-3. Slipstream helps on straights. Dirty air hurts in corners.
-4. Going off track gives penalties.
+- **At least one pit stop per race, or the car scores zero.** The race also
+  requires two different dry compounds (soft, medium, hard).
+- Tyres wear and lose grip; contact causes damage.
+- Slipstream helps on straights; dirty air reduces grip in corners.
+- Going off track gives penalties.
 
-See [SUBMISSION.md](SUBMISSION.md) for the policy contract, tyre and pit fields,
-and slipstream details. See [PRACTICE.md](PRACTICE.md) for the practice workflow.
+## Pit stops
+
+- There is a pit window (laps 2–9 in the template's default 10-lap race). The
+  driver sees it in `observation.situation.pit_window_open`.
+- The driver requests a stop with `Action(..., pit_request=True, pit_compound="hard")`.
+  The stop happens at the next pit entry, and the car leaves on fresh tyres of
+  that compound. One or two stops are allowed.
+- As far as we can tell, the simulator drives the car through the pit lane: the
+  organizers' own race driver keeps its normal steering while requesting a stop.
+  Confirm from practice telemetry, and keep requesting until
+  `situation.mandatory_stop_served` is true.
+
+## What we have
+
+- **Training data:** the garage dataset (see [TRAINING.md](TRAINING.md)).
+- **Testing:** portal practice only. The organizers' simulator is private
+  because it contains the hidden tracks. They will release a public simulator
+  with the four public circuits.
+- **Compute:** no team GPU; train on Modal. Official runs get an H100, though the
+  template's drivers run NumPy on CPU (see [DRIVER.md](DRIVER.md)).

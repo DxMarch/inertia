@@ -1,7 +1,7 @@
 # Agent instructions
 
 Team inertia's AI driver for the Cognition Grand Prix. Read
-[docs/CHALLENGE.md](docs/CHALLENGE.md) for the event format and [docs/SUBMISSION.md](docs/SUBMISSION.md)
+[docs/CHALLENGE.md](docs/CHALLENGE.md) for the event format and [docs/DRIVER.md](docs/DRIVER.md)
 for the policy contract.
 
 ## Changing this file
@@ -15,9 +15,10 @@ keeping, but never edit it without the team's explicit approval.
   Run everything with `uv run`. Don't use pip, venv or requirements.txt.
 - Python 3.12 and PyTorch 2.6.0 match the official worker image. Don't change
   these pins without a reason.
-- Most modules import `simulation.grand_prix.*` from the organizers' scoring
-  checkout, which is not in this repo. Put it on `PYTHONPATH` to run them.
-  `participants.selftest` works without it.
+- The organizers' simulator is private (it holds the hidden tracks). A public
+  simulator with the four public circuits is coming; until then, use the
+  dataset and portal practice. Never create a `simulation/` folder at the repo root.
+- There is no team GPU: run training on Modal.
 
 ## Repository layout
 
@@ -33,6 +34,21 @@ keeping, but never edit it without the team's explicit approval.
 
 - Before committing, run `uv run ruff check .`, `uv run ruff format .` and
   `uv run mypy`. CI runs the same checks plus the starter selftest.
+
+## Docs
+
+- Docs describe this repo and how we work, not the template. Link to the
+  template's docs at the pinned commit for anything else instead of copying them.
+- Keep docs concise and current: when a change affects documented behaviour,
+  update the docs in the same commit.
+
+## Template updates
+
+- The README records the template commit we are based on. At the start of a
+  substantial task, compare it with
+  `git ls-remote https://github.com/Zakee47/cognition-grand-prix-contestant-template HEAD`.
+  If it changed, summarise the upstream changes and propose updates; don't merge
+  them without approval.
 
 ## Submission constraints
 

@@ -5,8 +5,8 @@ policy that drives from the onboard camera, speed, car state and opponent radar.
 See [docs/CHALLENGE.md](docs/CHALLENGE.md) for the event format, rounds and race rules.
 
 Based on the [contestant starter template](https://github.com/Zakee47/cognition-grand-prix-contestant-template)
-at commit `f33ce53490f4aef418cb8ec6c62365c453a93b00` (see its
-[original README](https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/f33ce53490f4aef418cb8ec6c62365c453a93b00/README.md)).
+at commit `b03340c80fa4426d79a4a534d29c8717a916f951` (see its
+[original README](https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/b03340c80fa4426d79a4a534d29c8717a916f951/README.md)).
 
 ## Setup
 
@@ -40,7 +40,7 @@ uv run mypy                # type-check inertia/ and driver.py
 | `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
 | `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`, `tools/`. |
 | `participants/` | The template's starter code, kept unchanged as reference. |
-| `docs/` | [CHALLENGE.md](docs/CHALLENGE.md) (ours) and the template's guides, with links and setup commands adapted to this repo. |
+| `docs/` | Our docs, listed below. |
 | `tests/` | The template's unit tests (need the organizers' simulator, see below). |
 
 The official runner imports `driver:Drive`, `inertia` and `participants`
@@ -49,35 +49,24 @@ directly from the repository root without installing anything, so there is no
 dependencies must already exist in the official image (Python 3.12, PyTorch
 2.6.0, NumPy); the `train` group is for training only.
 
+## Docs
+
+| Doc | Contents |
+| --- | --- |
+| [CHALLENGE.md](docs/CHALLENGE.md) | Rounds, rules, pit stops, what we have to work with |
+| [DRIVER.md](docs/DRIVER.md) | How the runner calls our driver: observation, action, time limits |
+| [TRAINING.md](docs/TRAINING.md) | The dataset, its caveats, and training compute |
+| [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
+| [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
+
 ## The organizers' simulator
 
 Most template modules and all template tests import `simulation.grand_prix.*`
-from the organizers' scoring checkout (`Zakee47/cognition-grand-prix`). That
-repository is private, so we can't run local laps, generate camera data or run
-`check_submission` locally. The official servers provide `simulation` at run
-time. Until we have access:
+from the organizers' simulator. It is private because it contains the hidden
+tracks; the official servers provide it at run time, and a public version with
+the four public circuits is coming. Until then we train from the dataset and
+test on track only in portal practice.
 
-- train from the garage dataset, extracted to `data/gp-dataset/` (gitignored);
-- evaluate offline on a held-out circuit;
-- test on the track only in the 15-minute portal practice before each lock.
-
-Mypy ignores the missing `simulation` package until we have it. Never add a
-folder named `simulation/` at the repo root: it would shadow the real package
-on the official servers.
-
-## Submitting
-
-Each round pins two exact commits in the [team garage](https://cognition-grand-prix.vercel.app/garage):
-
-| Artifact | Repository root URL | Commit |
-| --- | --- | --- |
-| Source | `https://github.com/DxMarch/inertia` | Full 40-character SHA |
-| Weights | `https://huggingface.co/brooom/inertia-weights` | Full 40-character SHA |
-
-- Weights live only in the Hugging Face model repo, at its root. The driver
-  loads a single checkpoint file from there. Limits: 100 MiB total, 25 MiB per
-  file, 2,000 files. Never commit weights or datasets to GitHub.
-- Upload one Hugging Face commit per trained model. Its message names the
-  experiment and the GitHub SHA it was trained and tested with, because weights
-  only work with code that knows their format.
-- Experiments get their own GitHub branch; merge what proves itself into `main`.
+Mypy ignores the missing `simulation` package. Never add a folder named
+`simulation/` at the repo root: it would shadow the real package on the
+official servers.
