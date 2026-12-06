@@ -22,9 +22,11 @@ from inertia.racesim.race import Car, RaceConfig, run_race
 from inertia.training.dataset import TEST_TRACKS, TRAIN_TRACKS, Shard
 from inertia.training.policies import PolicySpec
 
-SIM_TAG = "rl-sim-multicar-2026-12-06"
-SIM_COMMIT = "a4812115e4af9515267e83205a2176c4faf63e86"
-SIM_DIGEST = "0a00a0c235f4c7cafa279c2da7b7b157d8b30654967cc85bb949f117c04b4f3b"
+SIM_TAG, SIM_COMMIT, SIM_DIGEST = (
+    "rl-sim-multicar-2026-12-06",
+    "a4812115e4af9515267e83205a2176c4faf63e86",
+    "0a00a0c235f4c7cafa279c2da7b7b157d8b30654967cc85bb949f117c04b4f3b",
+)
 SIM_ROOT = Path(__file__).resolve().parents[1] / "racesim"
 BC_EPOCHS = 5
 PPO_UPDATES = 4
@@ -292,6 +294,32 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
     )
 
 
+def evaluate_residual(weights_dir: Path, tracks: tuple[str, ...], seed: int) -> tuple[int, int, float]:
+    solo_laps, strikes, progress = 0, 0, 0.0
+    for track in tracks:
+        for opponents, laps in ((0, 1), (OPPONENTS, RACE_LAPS)):
+            driver = ResidualDriver()
+            driver.load(weights_dir)
+            result = run_race(
+                driver,
+                RaceConfig(
+                    track=track,
+                    seed=seed,
+                    opponents=opponents,
+                    grid_slot=opponents,
+                    laps=laps,
+                    pit_window=PIT_WINDOW,
+                    cutoff_s=150.0,
+                ),
+            )
+            if opponents:
+                strikes += int(result["strikes"])
+                progress += float(result["laps_completed"])
+            else:
+                solo_laps += int(result["finished"])
+    return solo_laps, -strikes, progress
+
+
 def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> None:
     verify_simulator()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -301,10 +329,16 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
         model.actor.bias.zero_()
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-5)
     races: list[dict[str, Any]] = []
+    checkpoints: list[dict[str, Any]] = []
+    best: tuple[int, int, float] | None = None
+    selected_update = 0
     metadata = weights_dir.parent / "training.json"
+    latest = weights_dir.parent / "latest"
+    latest.mkdir()
     tracks = tuple(track for track in EVENT_TRACKS if track.casefold() not in TEST_TRACKS)
+    curriculum = [(2, 0, "easy")] * 3 + [(2, 1, "easy")] * 6 + [(3, 3, "medium")] * 3
     print(f"Residual PPO simulator: {SIM_TAG} {SIM_COMMIT}; device: {device}", flush=True)
-    for laps, opponents, difficulty in [(2, 1, "easy")] * 4 + [(3, 3, "medium")] * 8:
+    for laps, opponents, difficulty in curriculum:
         index = len(races)
         track = tracks[index % len(tracks)]
         config = RaceConfig(
@@ -331,7 +365,17 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
                 "reward": sum(ep.rewards),
             }
         )
-        torch.save(model.state_dict(), weights_dir / "actor.pt")
+        torch.save(model.state_dict(), latest / "actor.pt")
+        update = index + 1
+        if update in (3, 9, len(curriculum)):
+            score = evaluate_residual(latest, tracks, seed + len(curriculum))
+            checkpoints.append(
+                {"update": update, "solo_laps": score[0], "traffic_strikes": -score[1], "traffic_laps": score[2]}
+            )
+            if best is None or score > best:
+                best = score
+                selected_update = update
+                torch.save(model.state_dict(), weights_dir / "actor.pt")
         metadata.write_text(
             json.dumps(
                 {
@@ -340,13 +384,15 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
                     "simulator_tree_sha256": SIM_DIGEST,
                     "device": str(device),
                     "races": races,
+                    "checkpoints": checkpoints,
+                    "selected_update": selected_update,
                 },
                 indent=2,
             )
             + "\n"
         )
         print(
-            f"Residual PPO {index + 1}/12 {track}: scores={result['scores']}, "
+            f"Residual PPO {update}/{len(curriculum)} {track}: scores={result['scores']}, "
             f"strikes={result['strikes']}, laps={result['laps_completed']}, reward={sum(ep.rewards):.1f}",
             flush=True,
         )

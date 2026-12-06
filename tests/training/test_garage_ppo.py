@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,17 +28,23 @@ class GaragePPOTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(garage_ppo, "warm_start", return_value=garage_ppo.ActorCritic()),
             patch.object(garage_ppo, "run_race", side_effect=fake_race) as race,
+            patch.object(garage_ppo, "evaluate_residual", side_effect=[(1, -6, 1.0), (2, -5, 1.0), (2, -6, 2.0)]),
             patch.object(garage_ppo, "ppo_update"),
             patch.object(torch.cuda, "is_available", return_value=False),
         ):
             weights = Path(folder) / "weights"
             weights.mkdir()
             garage_ppo.train_residual((), weights, seed=0)
+            metadata = json.loads((Path(folder) / "training.json").read_text())
+            self.assertEqual(metadata["selected_update"], 9)
+            self.assertTrue((weights / "actor.pt").is_file())
+            self.assertTrue((Path(folder) / "latest" / "actor.pt").is_file())
 
         configs = [call.args[1] for call in race.call_args_list]
         self.assertEqual({cfg.pit_window for cfg in configs}, {(2, 2)})
-        for difficulty in ("easy", "medium"):
-            self.assertEqual({cfg.track.casefold() for cfg in configs if cfg.difficulty == difficulty}, TRAIN_TRACKS)
+        self.assertEqual([cfg.opponents for cfg in configs], [0] * 3 + [1] * 6 + [3] * 3)
+        for opponents in (0, 1, 3):
+            self.assertEqual({cfg.track.casefold() for cfg in configs if cfg.opponents == opponents}, TRAIN_TRACKS)
 
     def test_residual_policy_starts_from_teacher_and_preserves_pit_request(self):
         import torch
