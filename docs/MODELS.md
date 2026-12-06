@@ -5,9 +5,56 @@ SHAs are full 40-character commits; the Zandvoort score is the offline held-out 
 
 | Date | Experiment | GitHub SHA | Hugging Face SHA | Zandvoort score | Practice result |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | E2E imitation, recovery ×8 | `1f87cb9c147d5e98ea7f8983146cb71c36d8ee15` | — (Modal registry only) | 0.0443 rad / 0.708 m/s replay MAE | Not run in portal |
+| 2026-12-06 | E2E imitation, recovery ×3 | `1f87cb9c147d5e98ea7f8983146cb71c36d8ee15` | — (Modal registry only) | 0.0458 rad / 0.738 m/s replay MAE | Not run in portal |
 | 2026-12-06 | E2E imitation, factory run | `455cfa537ce60b942ea786655a85414c3a48280e` | — (Modal registry only) | 0.0405 rad / 0.735 m/s replay MAE | Not run in portal |
 | 2026-12-06 | E2E imitation, 40 epochs | `3b6605a46f9a6081f4f168673603a6e7eeef8482` | — (Modal only) | 0.0389 rad / 0.717 m/s MAE | Not run in portal |
 | 2026-12-06 | E2E imitation, 20 epochs | `3b6605a46f9a6081f4f168673603a6e7eeef8482` | — (Modal only) | 0.0400 rad / 0.726 m/s MAE | Not run in portal |
+
+## End-to-end imitation with recovery rollouts
+
+Use **recovery ×8** for the next simulator and portal checks. It completed
+all four public circuits at both seeds, with zero track-limit excursions.
+The architecture, inference entry point and pit strategy are unchanged.
+The training change adds 6,440 expert-labelled frames from the three manifest
+training circuits only: one rollout per circuit with perturbed expert steering
+and one with student control when it agrees sufficiently with the expert.
+The collector uses `cv_planner` for labels, not track position. Zandvoort was
+not used for fitting or rollout collection.
+
+```sh
+uv run --group train python -m inertia.training.collect_e2e_recovery \
+  --manifest data/gp-dataset/manifest.json --seed 11 --output <recovery-dir>
+uv run --group train python -m inertia.training.collect_e2e_recovery \
+  --manifest data/gp-dataset/manifest.json --seed 23 --output <recovery-dir> \
+  --student-weights <original-factory-checkpoint>/weights
+uv run modal volume put inertia-runs <recovery-dir> /e2e-recovery-seeds11-23
+uv run modal run -m inertia.training.modal_e2e_imitation \
+  --run e2e-imitation-recovery-r8 --recovery e2e-recovery-seeds11-23 --recovery-repeats 8
+uv run python -m inertia.training --backend modal \
+  fetch e2e-imitation e2e-imitation-recovery-r8 <destination>
+```
+
+Use a fresh output directory for collection. Both 20-epoch checkpoints are
+under the `e2e-imitation` policy in `inertia-model-registry`, with the run
+names below as their versions; each also exists in `inertia-runs`.
+
+| Version | Modal training | Factory score | Steering MAE (rad) | Speed MAE (m/s) |
+| --- | --- | --- | --- | --- |
+| `e2e-imitation-recovery-r8` | [Run](https://modal.com/apps/danielm1237/main/ap-XBKAL8CNz2QBH23EcN2SwE) | 0.071940 | 0.0443 | 0.708 |
+| `e2e-imitation-recovery-r3` | [Run](https://modal.com/apps/danielm1237/main/ap-P4MWl2WZv9oCKWr4GZRgTn) | 0.074795 | 0.0458 | 0.738 |
+
+Public simulator lap times (seconds; all valid):
+
+| Checkpoint | Seed | Spielberg | Silverstone | Spa | Zandvoort |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Recovery ×8 | 0 | 76.81 | 105.21 | 127.16 | 78.13 |
+| Recovery ×8 | 31 | 76.07 | 104.73 | 126.75 | 78.79 |
+| Recovery ×3 | 0 | 78.27 | 106.01 | 127.72 | 79.48 |
+| Recovery ×3 | 31 | 78.48 | 105.98 | 128.34 | 79.40 |
+
+Seed 31 used a 130 s simulator cutoff. These laps do not validate official
+Godot rendering, hidden-track transfer or wheel-to-wheel race behavior.
 
 ## End-to-end imitation
 
@@ -83,7 +130,8 @@ Public `gp-sim lap` results (default seed 0; not official practice):
 | Factory (20) | Valid, 81.21 s | Valid, 111.72 s | Invalid; collision at 38/560 m after 10.25 s | Valid, 74.79 s |
 
 The 40-epoch checkpoint improved aggregate offline errors but completed fewer
-valid laps than either 20-epoch run. No checkpoint recorded a valid Spa lap.
+valid laps than either 20-epoch run. None of these original checkpoints
+recorded a valid Spa lap.
 
 The factory checkpoint took 1.61 s to import, load and warm on a local CPU.
 Over 2,000 in-process calls with a 320×240 frame and four radar slots, action
