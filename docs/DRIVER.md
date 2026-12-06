@@ -26,6 +26,7 @@ one of these names. No environment variable or entry-point override is needed.
 | `learned-perception` | `learned-perception.pt` |
 | `learned-residual-ppo` | `learned-perception.pt`, `actor.pt` |
 | `lap-memory` | `learned-perception.pt` |
+| `racing-line` | None; uses `learned-perception.pt` for its live controller if present |
 | `e2e-imitation` | `e2e-imitation.pt` |
 
 Without `policy.txt`, `Drive` uses learned perception if its checkpoint is
@@ -35,6 +36,17 @@ default. Lap memory, imitation, and residual PPO are opt-in. To stage the
 residual PPO update-6 challenger, see [the staging instructions](TRAINING.md#stage-the-update-6-challenger).
 An unknown name or an explicitly
 selected model with a missing checkpoint fails at load.
+
+`racing-line` uses the live controller on lap one and measures both road edges
+from the camera. Speed and steering odometry anchor the closed loop; the
+edge fits provide measured widths and correct the heading locally. The policy
+then minimizes line bending inside the measured width
+with clearance at both edges. A curvature and braking profile caps speed on
+the mapped line. The driver checks the proposed steering against the live
+edges and reverts to the live controller when the map is incomplete, the
+camera disagrees, the corresponding map section was occluded on lap one,
+traffic is close, or a pit stop is pending. Maps are kept in
+memory for the current race only; no circuit data or identity is required.
 
 ## Limits
 
