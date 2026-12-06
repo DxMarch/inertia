@@ -227,3 +227,10 @@ __marimo__/
 /weights/
 *.npz
 *.zip
+
+# research/ working state (large or machine-specific; see research/README.md)
+/research/mlflow/
+/research/weights_runs/
+/research/dagger_data/
+/research/localdata/
+/research/dataset/
