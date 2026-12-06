@@ -46,7 +46,8 @@ def verify_simulator(root: Path = SIM_ROOT) -> None:
 def warm_start(shards: tuple[Shard, ...], seed: int, device: torch.device) -> ActorCritic:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    model = ActorCritic().to(device)
+    model = ActorCritic()
+    model.to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
     images, speeds, labels = [], [], []
     for shard in shards:
