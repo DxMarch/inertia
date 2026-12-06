@@ -20,7 +20,7 @@ Scripted opponents for `inertia.racesim`, like the AI of an F1 game: three level
 
 Traffic behaviour: brake to keep a speed-dependent gap (0.3 m + 0.35 s) to a car on the
 current or planned line, drop below its speed when nearly touching, step out to the side
-with more room on straights to pass (hard bots also dive down the inside under braking), keep a car's width from a car alongside, and drift to
+with more room on straights to pass (hard bots also dive down the inside under braking), never pick a side without room for a car beside it, keep a car's width from a car alongside, and drift to
 the inside of the next corner when a faster car is close behind.
 
 Recovery: off the road or pointing more than 0.7 rad away from it (after running wide, a

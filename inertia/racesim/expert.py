@@ -19,6 +19,7 @@ MAX_STEER_RAD = 0.4189
 CONTROL_DT = 0.05
 CAR_HALF_WIDTH_M = 0.155
 RECOVERY_SPEED_MPS = 1.5  # crawling back to the road after going off, a spin or a wall hit
+PASS_ROOM_M = 0.55  # beside a car: half its width, ours and an edge margin
 RECOVERY_HEADING_RAD = 0.7
 
 
@@ -204,6 +205,9 @@ class Expert:
                 side = math.copysign(1.0, lateral - car.lateral_m)
             if self.passing:  # already alongside: commit to the side we picked
                 side = math.copysign(1.0, self.pass_side + self._offset(station) - car.lateral_m)
+            if side and (room_left if side > 0 else room_right) < PASS_ROOM_M:  # no room there
+                other = room_right if side > 0 else room_left
+                side = -side if other >= PASS_ROOM_M and gap >= 0.65 else 0.0
             if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and side:
                 self.pass_side = car.lateral_m + side * 0.42 - self._offset(station)  # step out beside it
                 self.passing = True

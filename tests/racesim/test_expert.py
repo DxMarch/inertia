@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from inertia.racesim.expert import DIFFICULTIES, Expert, with_noise
+from inertia.racesim.expert import DIFFICULTIES, Expert, Traffic, with_noise
 from inertia.racesim.track import RaceTrack
 
 
@@ -33,6 +33,15 @@ class ExpertTest(unittest.TestCase):
         x, y, yaw = g.point_at(12.0, 0.0)
         expert.control(x, y, yaw, 1.5, 12.0, lateral=0.0)
         self.assertFalse(expert.recovering)
+
+    def test_passes_on_the_side_with_room(self):
+        g = self.track.geometry
+        expert = Expert(self.track, with_noise(DIFFICULTIES["hard"], False))
+        right, left = g.width_at(10.0)
+        car = Traffic(0.9, left - 0.2, 1.0)  # slower, hugging the left edge, just ahead of us
+        x, y, yaw = g.point_at(10.0, car.lateral_m + 0.05)
+        expert.control(x, y, yaw, 3.0, 10.0, traffic=[car], lateral=car.lateral_m + 0.05)
+        self.assertLess(expert.pass_side + expert._offset(10.0), car.lateral_m - 0.3)
 
     def test_racing_line_uses_the_track_width(self):
         expert = Expert(self.track, with_noise(DIFFICULTIES["hard"], False))
