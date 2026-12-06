@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 from simulation.grand_prix.policy import Observation
 
-from inertia.perception.cv_planner import DEFAULT_PARAMS, Driver, PlannerParams
+from inertia.perception.cv_planner import DEFAULT_PARAMS, Driver, PlannerParams, _centerline
 
 
 class PlannerTest(unittest.TestCase):
@@ -18,6 +18,15 @@ class PlannerTest(unittest.TestCase):
     def test_custom_max_speed_limits_action(self) -> None:
         action = Driver(replace(PlannerParams(), max_speed=3.0)).drive(self.observation)
         self.assertEqual(action.target_speed_mps, 3.0)
+
+    def test_bounded_centerline_matches_full_path_through_lookahead(self) -> None:
+        frame = self.observation.frame
+        distances, centers = _centerline(frame)
+        self.assertGreater(len(distances), 4)
+        short_distances, short_centers = _centerline(frame, max_distance=1.6)
+        np.testing.assert_array_equal(short_distances, [1.0, 1.25, 1.5, 1.75])
+        np.testing.assert_array_equal(short_distances, distances[:4])
+        np.testing.assert_array_equal(short_centers, centers[:4])
 
     def test_plans_from_pooled_godot_frame(self) -> None:
         frame = np.zeros((240, 320, 3), dtype=np.uint8)

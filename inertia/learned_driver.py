@@ -19,7 +19,7 @@ _RECOVERY_SPEED_MPS = 5.5
 
 
 def _edge_recovery(frame: np.ndarray, steer: float, max_speed: float) -> tuple[float, float]:
-    distances, centers = _centerline(frame)
+    distances, centers = _centerline(frame, max_distance=_RECOVERY_LOOKAHEAD_M)
     if len(distances) < 3 or abs(centers[0]) <= _RECOVERY_START_M:
         return steer, max_speed
 

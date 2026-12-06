@@ -69,8 +69,13 @@ def _ground_pixels(
     return np.clip(rows.astype(int), 0, height - 1), np.clip(cols.astype(int), 0, width - 1), visible
 
 
-def _centerline(frame: np.ndarray, calibration=()) -> tuple[np.ndarray, np.ndarray]:
+def _centerline(
+    frame: np.ndarray, calibration=(), *, max_distance: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     rows, cols, visible = _ground_pixels(*frame.shape[:2], *calibration)
+    if max_distance is not None:
+        count = int(np.searchsorted(_DISTANCES, max_distance, side="left")) + 1
+        rows, cols, visible = rows[:count], cols[:count], visible[:count]
     samples = frame[rows[:, None], cols].astype(np.int16)
     red, green, blue = samples.transpose(2, 0, 1)
     road = visible & (np.abs(red - green) <= 23) & (np.abs(blue - green) <= 26)

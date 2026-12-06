@@ -38,8 +38,8 @@ class Perception:
             self.model(self.torch.zeros((1, HEIGHT, WIDTH, 3), dtype=self.torch.uint8))
 
     def predict(self, frame: np.ndarray) -> tuple[float, float]:
-        pixels = model_pixels(frame)
+        pixels = np.require(model_pixels(frame), requirements=("C", "W"))
         with self.torch.inference_mode():
-            batch = self.torch.from_numpy(np.array(pixels, copy=True, order="C")).unsqueeze(0)
+            batch = self.torch.from_numpy(pixels).unsqueeze(0)
             steer, curvature = self.model(batch)[0].tolist()
         return float(steer), float(curvature)
