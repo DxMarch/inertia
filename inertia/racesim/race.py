@@ -636,7 +636,7 @@ def _dirty_air(car: Car, cars: list[Car], speeds: np.ndarray, length: float) -> 
 
 
 def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceConfig, now: float) -> None:
-    if car.retired is not None or car.finished_at is not None:
+    if car.retired is not None:
         return
     g, length = track.geometry, track.length_m
     projection = g.project(pose[0], pose[1], car.segment)
@@ -644,6 +644,9 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     delta = (projection.s_m - car.station + length / 2) % length - length / 2
     car.station = projection.s_m
     car.lateral = projection.lateral_m
+    if car.finished_at is not None:  # still tracked, so traffic and radar see where it really is
+        car.travelled += delta
+        return
     if car.pit_status in SERVER_PHASES:
         return
     before = car.travelled
@@ -817,7 +820,7 @@ def _results(cars: list[Car], ego: int, length: float, config: RaceConfig, t: fl
         "penalty_s": me.penalty_s,
         "adjusted_race_time_s": round(me.finished_at + me.penalty_s, 2) if me.finished_at is not None else None,
         "sim_time_s": round(t, 2),
-        "laps_completed": round(max(0.0, me.travelled) / length, 2),
+        "laps_completed": round(min(config.laps, max(0.0, me.travelled) / length), 2),
         "stops": me.stops,
         "compounds_used": list(dict.fromkeys(me.compounds_used)),
         "scores": me.finished_at is not None and me.stops >= 1 and len(set(me.compounds_used)) >= 2,
@@ -836,7 +839,7 @@ def _results(cars: list[Car], ego: int, length: float, config: RaceConfig, t: fl
                 "car": c.index,
                 "you": c.index == ego,
                 "policy": c.act is not None,
-                "laps": round(max(0.0, c.travelled) / length, 2),
+                "laps": round(min(config.laps, max(0.0, c.travelled) / length), 2),
                 "stops": c.stops,
                 "compounds": list(dict.fromkeys(c.compounds_used)),
                 "damage": round(c.damage, 3),
