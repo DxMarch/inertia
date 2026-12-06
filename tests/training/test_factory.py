@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from simulation.grand_prix.policy import Action
 
 from inertia.perception.cv_planner import DEFAULT_PARAMS, PlannerParams
 from inertia.training.benchmark import ReplayEvaluator, rank_models, render
+from inertia.training.casimir_policy import POLICY, publish
 from inertia.training.dataset import Dataset, pool_frame, replay
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
@@ -79,6 +81,42 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(record.seed, 123)
         self.assertEqual(record.manifest_sha256, self.dataset.manifest_sha256)
         self.assertEqual(record.metrics["frames"], 4)
+
+    def test_benchmarks_pinned_external_policy_without_replacing_factory_imports(self):
+        checkout = self.root / "checkout"
+        package = checkout / "inertia"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (checkout / "driver.py").write_text("from inertia.external import Drive\n")
+        (package / "external.py").write_text(
+            "from simulation.grand_prix.policy import Action\n"
+            "class Drive:\n"
+            "    def load(self, weights): self.speed = float((weights / 'driver_config.json').read_text())\n"
+            "    def drive(self, observation): return Action(0.0, self.speed)\n"
+            "    def choose_starting_tyre(self, info): return 'soft'\n"
+        )
+        weights = self.root / "weights"
+        weights.mkdir()
+        (weights / "driver_config.json").write_text("2.0")
+        pin = {"driver_config.json": sha256(b"2.0").hexdigest()}
+        original = sys.modules["inertia"]
+        with (
+            patch("inertia.training.casimir_policy._check_checkout") as check,
+            patch("inertia.training.casimir_policy.WEIGHTS_SHA256", pin),
+        ):
+            record = publish(checkout, weights, self.models)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                (weights / "driver_config.json").write_text("3.0")
+                publish(checkout, weights, self.models)
+            specs = registry(["inertia.training.casimir_policy"])
+            driver = specs[POLICY].driver()
+            driver.load(self.models.path(POLICY, record.version) / "weights")
+            self.assertEqual(driver.choose_starting_tyre({}), "soft")
+            rows, missing = rank_models(specs, self.models, ReplayEvaluator(self.dataset.test), policies=[POLICY])
+        self.assertGreater(check.call_count, 2)
+        self.assertEqual([(row.policy, row.version) for row in rows], [(POLICY, record.version)])
+        self.assertEqual(missing, [])
+        self.assertIs(sys.modules["inertia"], original)
 
     def test_replay_resets_driver_between_independent_poses(self):
         shard = self.dataset.test[0]

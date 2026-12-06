@@ -135,6 +135,32 @@ uv run --group train python -m inertia.training \
 The single-lap leaderboard cannot measure the effect of lap memory; see the
 [two-lap comparison](LEARNED_PERCEPTION.md#lap-memory-policy) for that.
 
+### Compare Casimir's GP3 submission
+
+For a local benchmark, register `casimir-gp3` from Casimir's
+[unmodified checkout](https://github.com/DxMarch/inertia/tree/9f161db5114bfaa2c080b7002495b6edb5ee3d36)
+and the [pinned Hugging Face weights](https://huggingface.co/crawall/inertia/tree/f783f86fa86e2604ae06ac6351ff4ec193cc9315).
+Run these from the factory checkout; the two destinations must be new directories:
+
+```sh
+git worktree add --detach ../inertia-casimir 9f161db5114bfaa2c080b7002495b6edb5ee3d36
+uvx --from huggingface_hub hf download crawall/inertia \
+  --revision f783f86fa86e2604ae06ac6351ff4ec193cc9315 --local-dir data/casimir-weights
+uv run python -m inertia.training.casimir_policy \
+  --checkout ../inertia-casimir --weights data/casimir-weights
+uv run --group train python -m inertia.training \
+  --plugin inertia.training.casimir_policy \
+  --plugin inertia.training.learned_plugin --plugin inertia.training.learned_ppo \
+  benchmark --race --cutoff 450 \
+  --policy casimir-gp3 --policy learned-perception --policy learned-residual-ppo
+```
+
+The factory verifies the checkpoint and config hashes when importing them and
+uses the local worktree when benchmarking. Keep the worktree at that path (or
+register again in a new registry); this external policy is not available on the
+Modal backend or through the submission selector. The other two policies need
+artifacts already staged in the same registry.
+
 ### Garage imitation and PPO
 
 Install the train group (`uv sync --group train`). The plug-in exposes
