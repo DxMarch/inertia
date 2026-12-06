@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from inertia.racing_line.track import EDGE_MARGIN_M, build_track
+from inertia.racing_line.track import EDGE_MARGIN_M, _close_headings, build_track
 
 
 def circle(radius=12.0):
@@ -13,6 +13,16 @@ def circle(radius=12.0):
 
 
 class TrackTest(unittest.TestCase):
+    def test_fit_distributes_position_error_while_preserving_segment_lengths(self):
+        angle = np.arange(120) * math.tau / 120
+        biased = angle + 0.4 * np.sin(angle)
+        closed = _close_headings(biased)
+        self.assertIsNotNone(closed)
+        assert closed is not None
+        self.assertAlmostEqual(float(np.cos(closed).mean()), 0.0, places=6)
+        self.assertAlmostEqual(float(np.sin(closed).mean()), 0.0, places=6)
+        self.assertLess(float(np.max(np.abs(closed - biased))), 0.55)
+
     def test_closes_both_edges_and_optimizes_within_variable_width(self):
         length, samples = circle()
         track = build_track(length, samples)

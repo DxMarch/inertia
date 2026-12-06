@@ -42,6 +42,26 @@ def _offsets(curvature: np.ndarray, limit: np.ndarray, step: float) -> np.ndarra
     return offset
 
 
+def _close_headings(heading: np.ndarray) -> np.ndarray | None:
+    """Distribute position drift by rotating segments without changing their lengths."""
+    original = heading
+    for _ in range(5):
+        tangent = np.column_stack((np.cos(heading), np.sin(heading)))
+        residual = tangent.mean(axis=0)
+        if np.linalg.norm(residual) < 1e-6:
+            return heading
+        if np.linalg.norm(residual) > 0.35:
+            return None
+        normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
+        jacobian = normal.T @ normal / len(heading)
+        if np.linalg.det(jacobian) < 0.025:
+            return None
+        heading = heading - normal @ np.linalg.solve(jacobian, residual)
+        if np.max(np.abs(heading - original)) > 0.55:
+            return None
+    return None
+
+
 @dataclass(frozen=True)
 class Track:
     step: float
@@ -100,14 +120,12 @@ def build_track(
         return None
     # Distribute loop closure instead of placing a kink across the start line.
     curvature += (math.copysign(math.tau, turning) - turning) / distance
-    heading = np.r_[0.0, np.cumsum(curvature[:-1]) * step]
-    delta = step * np.column_stack((np.cos(heading), np.sin(heading)))
-    residual = delta.mean(axis=0)
-    if np.linalg.norm(residual) > 0.16 * step:
+    heading = _close_headings(np.r_[0.0, np.cumsum(curvature[:-1]) * step])
+    if heading is None:
         return None
-    delta -= residual
-    centre = np.vstack((np.zeros(2), np.cumsum(delta[:-1], axis=0)))
-    tangent = delta / np.linalg.norm(delta, axis=1)[:, None]
+    curvature = np.diff(np.r_[heading, heading[0] + math.copysign(math.tau, turning)]) / step
+    tangent = np.column_stack((np.cos(heading), np.sin(heading)))
+    centre = np.vstack((np.zeros(2), np.cumsum(tangent[:-1] * step, axis=0)))
     normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
     half_width = resample(width, 4) * 0.5
     if np.min(half_width) <= EDGE_MARGIN_M:
