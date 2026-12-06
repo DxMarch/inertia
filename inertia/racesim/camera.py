@@ -18,6 +18,21 @@ CAR_LENGTH_M, CAR_WIDTH_M, CAR_HEIGHT_M = 0.58, 0.31, 0.10
 CAR_COLOURS = ((200, 30, 30), (40, 90, 210), (235, 175, 20), (30, 150, 70), (230, 230, 230))
 GROUNDS = ((182, 152, 84), (140, 142, 74), (104, 140, 72), (160, 160, 90))
 TARMACS = ((78, 78, 82), (100, 86, 96), (96, 90, 82), (86, 84, 92))
+KERB_RED, KERB_WHITE = (200, 40, 40), (235, 235, 230)
+KERB_STRIPE_M = 0.15
+SURFACE_COLOURS = {
+    "asphalt": (108, 108, 112),
+    "concrete": (168, 168, 162),
+    "bonded_gravel": (150, 132, 98),
+    "gravel": (192, 172, 128),
+}
+BARRIER_COLOURS = {
+    "armco": (175, 178, 182),
+    "concrete": (215, 215, 210),
+    "tyres": (30, 30, 30),
+    "tecpro": (40, 70, 160),
+    "safer": (205, 205, 200),
+}
 
 
 @dataclass(frozen=True)
@@ -32,6 +47,8 @@ class Look:
     tarmac_mottle: float = 14.0
     ground_mottle: float = 6.0
     line_width_m: float = 0.045
+    kerbs: bool = True  # red and white flat and sawtooth kerbs from the map's runoff profiles
+    runoff: bool = True  # asphalt, concrete and gravel run-off and barriers from the same profiles
     sun: tuple[float, float] | None = None  # (column, row) as image fractions
 
     @classmethod
@@ -80,6 +97,7 @@ def build_texture(track: RaceTrack, look: Look, *, res: float = 0.025, margin: f
         return mask.astype(np.float32) / 255
 
     road = band(-g.w_right, g.w_left)
+    tex_layers = _runoff_layers(track, look, x0, y0, res, (h, w)) if look.kerbs or look.runoff else []
     lw = look.line_width_m
     lines = np.maximum(band(g.w_left - lw, g.w_left), band(-g.w_right, -g.w_right + lw))
     tex = np.empty((h, w, 3), np.float32)
@@ -87,9 +105,61 @@ def build_texture(track: RaceTrack, look: Look, *, res: float = 0.025, margin: f
     tex += (look.ground_mottle * _mottle((h, w), rng, 3.0 / res))[..., None]
     mottle = 0.75 * _mottle((h, w), rng, 1.5 / res) + 0.45 * _mottle((h, w), rng, 0.4 / res)
     tarmac = np.asarray(look.tarmac, np.float32) + (look.tarmac_mottle * mottle)[..., None]
+    for mask, colour in tex_layers:
+        alpha = mask.astype(np.float32)[..., None] / 255
+        tex = tex * (1 - alpha) + (np.asarray(colour, np.float32) + 4 * mottle[..., None]) * alpha
     tex = tex * (1 - road[..., None]) + tarmac * road[..., None]
     tex = tex * (1 - lines[..., None]) + np.asarray(look.line, np.float32) * lines[..., None]
     return np.clip(tex, 0, 255).astype(np.uint8), (x0, y0, res)
+
+
+def _runoff_layers(track: RaceTrack, look: Look, x0: float, y0: float, res: float, shape: tuple[int, int]):
+    """Masks and colours of the run-off bands and kerbs beside the track, from the map's runoff profiles."""
+    g, runoff = track.geometry, track.runoff
+    step = KERB_STRIPE_M / 2
+    stations = np.arange(0.0, g.length_m, step)
+    masks: dict[tuple[int, int, int], np.ndarray] = {}
+
+    def mask(colour: tuple[int, int, int]) -> np.ndarray:
+        return masks.setdefault(colour, np.zeros(shape, np.uint8))
+
+    def corner(s: float, lateral: float) -> tuple[int, int]:
+        x, y, _ = g.point_at(s, lateral)
+        return int(round((x - x0) / res * 16)), int(round((y - y0) / res * 16))
+
+    segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1)
+    for k, (s0, segment) in enumerate(zip(stations.tolist(), segments.tolist(), strict=True)):
+        s1 = s0 + step * 1.05
+        widths = g.width_at(float(s0))  # (right, left)
+        for side, sign in ((0, -1.0), (1, 1.0)):
+            profile = runoff.profiles[runoff.edges[segment, side]]
+            inner = widths[side]
+            for surface, band_width in profile.bands:
+                outer = inner + band_width
+                colour: tuple[int, int, int] | None = None
+                if surface in ("flat", "sawtooth") and look.kerbs:
+                    colour = KERB_RED if (k // 2) % 2 == 0 else KERB_WHITE
+                elif surface in SURFACE_COLOURS and look.runoff:
+                    colour = SURFACE_COLOURS[surface]
+                if colour is not None:
+                    quad = [
+                        corner(s0, sign * inner),
+                        corner(s0, sign * outer),
+                        corner(s1, sign * outer),
+                        corner(s1, sign * inner),
+                    ]
+                    cv2.fillConvexPoly(mask(colour), np.array(quad, np.int32), 255, cv2.LINE_AA, 4)
+                inner = outer
+            if look.runoff:
+                barrier = BARRIER_COLOURS[profile.barrier]
+                quad = [
+                    corner(s0, sign * inner),
+                    corner(s0, sign * (inner + 0.05)),
+                    corner(s1, sign * (inner + 0.05)),
+                    corner(s1, sign * inner),
+                ]
+                cv2.fillConvexPoly(mask(barrier), np.array(quad, np.int32), 255, cv2.LINE_AA, 4)
+    return list(((m, c) for c, m in masks.items()))
 
 
 @dataclass
