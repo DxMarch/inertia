@@ -1,11 +1,14 @@
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
-from simulation.grand_prix.policy import Action, Observation
+from simulation.grand_prix.policy import Action, Observation, RaceSituation
 
 from inertia.perception.cv_planner import Driver
-from inertia.training.cv_planner_policy import BenchmarkDriver
+from inertia.training.cv_planner_policy import POLICIES, BenchmarkDriver
 
 
 class BenchmarkDriverTest(unittest.TestCase):
@@ -31,3 +34,40 @@ class BenchmarkDriverTest(unittest.TestCase):
         with patch.object(Driver, "drive", return_value=Action(0.0, 2.0)) as drive:
             BenchmarkDriver().drive(observation)
         self.assertIs(drive.call_args.args[0], observation)
+
+    def test_both_loaded_presets_request_a_different_compound_until_served(self) -> None:
+        for spec in POLICIES:
+            with self.subTest(policy=spec.name), TemporaryDirectory() as directory:
+                weights = Path(directory)
+                spec.train((), weights, seed=0)
+                driver = spec.driver()
+                driver.load(weights)
+                current = driver.choose_starting_tyre({"total_laps": 3, "pit_window_end_lap": 2})
+                situation = RaceSituation(
+                    1,
+                    2,
+                    3,
+                    None,
+                    2.0,
+                    1.0,
+                    True,
+                    "not_required",
+                    False,
+                    False,
+                    tyre_compound=current,
+                    compounds_used=(current,),
+                )
+                frame = np.full((240, 320, 3), 90, dtype=np.uint8)
+                observation = Observation(frame, 4.0, 1, "race", situation=situation)
+
+                first = driver.drive(observation)
+                self.assertTrue(first.pit_request)
+                self.assertIn(first.pit_compound, {"soft", "medium", "hard"} - {current})
+
+                pending = replace(situation, pit_requested=True, pit_compound_requested=first.pit_compound)
+                held = driver.drive(replace(observation, tick=2, situation=pending))
+                self.assertTrue(held.pit_request)
+                self.assertEqual(held.pit_compound, first.pit_compound)
+
+                served = replace(situation, mandatory_stop_served=True, two_compound_satisfied=True)
+                self.assertFalse(driver.drive(replace(observation, tick=3, situation=served)).pit_request)
