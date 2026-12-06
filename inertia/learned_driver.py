@@ -1,0 +1,59 @@
+"""Alternative race policy: learned steering and curvature, formula-based speed."""
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+from simulation.grand_prix.policy import Action, Observation
+
+from inertia.driver import Driver as BaselineDriver
+from inertia.perception.learned import Perception
+
+_WHEELBASE_M = 0.33
+
+
+@dataclass(frozen=True)
+class SpeedParams:
+    max_speed_mps: float = 7.125700948869508
+    lateral_accel_mps2: float = 6.0
+    steering_weight: float = 1.4042649204563618
+    brake_gain: float = 0.44438558670507844
+
+    def target_speed(self, steer: float, curvature: float, grip: float, speed: float) -> float:
+        turning = abs(math.tan(steer)) / _WHEELBASE_M
+        effective_curvature = max(abs(curvature), self.steering_weight * turning, 1e-4)
+        corner_limit = math.sqrt(self.lateral_accel_mps2 * max(0.0, grip) / effective_curvature)
+        target = min(self.max_speed_mps, corner_limit)
+        return max(0.0, target - self.brake_gain * max(0.0, speed - target))
+
+
+class Driver(BaselineDriver):
+    def __init__(self, params: SpeedParams = SpeedParams()) -> None:
+        super().__init__()
+        self.params = params
+        self.perception: Perception | None = None
+
+    def load(self, weights_dir: Path | None) -> None:
+        super().load(weights_dir)
+        if weights_dir is None:
+            raise ValueError("The learned driver requires a staged weights directory")
+        self.perception = Perception(weights_dir)
+
+    def drive(self, observation: Observation) -> Action:
+        if self.perception is None:
+            raise RuntimeError("Call load(weights_dir) before driving")
+        steer, curvature = self.perception.predict(observation.frame)
+        if math.isfinite(steer) and math.isfinite(curvature):
+            steer = min(0.4, max(-0.4, steer))
+            grip = observation.situation.grip_fraction if observation.situation is not None else 1.0
+            speed = self.params.target_speed(steer, curvature, grip, observation.speed_mps)
+        else:
+            steer, curvature, grip, speed = 0.0, math.nan, 0.0, 0.0
+        speed = self._adjust_speed(observation, steer, curvature, grip, speed)
+        pit_request, pit_compound = self._pit(observation)
+        return Action(steer, speed, pit_request, pit_compound)
+
+    def _adjust_speed(
+        self, observation: Observation, steer: float, curvature: float, grip: float, live_speed: float
+    ) -> float:
+        return live_speed
