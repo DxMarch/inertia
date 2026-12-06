@@ -51,6 +51,13 @@ uv run modal setup                   # browser login
 uv run modal profile current         # check it's your workspace with the credits
 ```
 
+In a Claude Code cloud session there is no browser login: set `MODAL_TOKEN_ID`
+and `MODAL_TOKEN_SECRET` as environment variables of the cloud environment
+(a revocable token from `modal token new`), allow `api.modal.com` and
+`api.modal2.com`, and start a new session. The proxy can't inject Modal's token
+headers, and the client needs the `api-proxy-support` extra (in the dev group)
+to reach Modal through the session's proxy.
+
 Upload the dataset to a Modal Volume once per workspace, so jobs don't
 re-upload 2.4 GB. It stays private to that workspace:
 
