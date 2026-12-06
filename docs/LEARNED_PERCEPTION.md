@@ -98,3 +98,42 @@ also completed all eight laps in Modal, with no collisions or excursions:
 
 The solo tests and continuous stints do not simulate opponents, tyre wear,
 pit stops, or official worker transport.
+
+## Lap-memory policy
+
+`inertia.lap_memory_driver:Driver` uses the same checkpoint, steering and pit
+strategy. It drives lap one with the original speed controller and records
+curvature against integrated speed at 20 Hz. From lap two, a rolling preview
+can raise the speed cap on clear straights and set a braking limit before
+corners. Each lap transition resets the distance estimate; a distinctive
+recent curvature match can correct local drift. Ambiguous matches do not
+reset confidence, and the driver falls back to live speed when confidence
+expires or the car is pitting or recovering.
+
+Register it with the model factory using
+`--plugin inertia.training.lap_memory_plugin`. The factory's one-lap
+benchmark cannot distinguish it from learned perception with the same
+weights. To compare lap two, run continuous two-lap stints with both policies
+and the same checkpoint:
+
+```sh
+uv run --group train python -m inertia.training.compare_lap_memory \
+  --weights-dir weights/learned-perception --workers 4
+```
+
+Each JSON row reports both lap times, track-limit excursions and contacts
+(a solo wall collision ends the run). A null time means the lap did not finish.
+This test supplies a lap counter but no opponents, tyre wear or pit stops.
+
+With the checkpoint above, the learned road-edge recovery guard and seed 0,
+both policies matched on lap one and finished both laps on all four circuits
+with no contacts or excursions. Local lap-two times:
+
+| Circuit | Learned | Lap memory | Delta (memory − learned) |
+| --- | ---: | ---: | ---: |
+| Spielberg | 55.71 s | 56.21 s | +0.50 s |
+| Silverstone | 79.99 s | 80.68 s | +0.69 s |
+| Spa | 91.69 s | 90.16 s | −1.53 s |
+| Zandvoort | 60.29 s | 60.17 s | −0.12 s |
+
+Memory saved 0.46 seconds in total, but slowed two circuits. It remains opt-in.
