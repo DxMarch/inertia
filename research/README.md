@@ -39,6 +39,11 @@ pit stops untested in any simulator (rule: pit at first opportunity, start mediu
 3. **Modal** for GPU training: `modal setup`; GPU functions need a payment method on the account.
 4. **Hugging Face**: `HF_TOKEN` env var for uploading weights (never commit it).
 
+`research/results/mlflow.db` is a committed snapshot of the MLflow store (experiment `inertia-driver`: params,
+metrics, per-run tags) so teammates can browse results without re-running. Artifacts (weights `.npz`, configs) are
+not included, so artifact links in the UI will be dead. The live store is `research/mlflow/` and stays git-ignored;
+refresh the snapshot with `cp research/mlflow/mlflow.db research/results/mlflow.db` and commit.
+
 Working state lives outside git in `$INERTIA_WORK` (default `research/`): `mlflow/`, `weights_runs/`,
 `dagger_data/`, `dataset/`. All of these are git-ignored.
 
@@ -65,6 +70,9 @@ cp research/driver_config.example.json research/weights_runs/v1-all/driver_confi
 python research/scripts/run_laps.py --run-key v1-all --weights research/weights_runs/v1-all --seeds 0 1 2
 python research/scripts/sweep_speed.py --base research/weights_runs/v1-all --prefix v1-all --gains 1.0 1.15 1.25
 mlflow ui --backend-store-uri sqlite:///$PWD/research/mlflow/mlflow.db
+
+# Browse the committed snapshot of our experiment history (read-only copy; no artifacts/weights):
+mlflow ui --backend-store-uri sqlite:///$PWD/research/results/mlflow.db
 
 # 4. Stage + publish weights, then submit (garage -> Event rounds -> Submit): code SHA + weights SHA
 #    upload inertia.weights.npz + driver_config.json to the HF repo, verify a fresh clone + fresh download offline.
