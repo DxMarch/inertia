@@ -91,8 +91,13 @@ class FactoryTest(unittest.TestCase):
         (package / "external.py").write_text(
             "from simulation.grand_prix.policy import Action\n"
             "class Drive:\n"
-            "    def load(self, weights): self.speed = float((weights / 'driver_config.json').read_text())\n"
-            "    def drive(self, observation): return Action(0.0, self.speed)\n"
+            "    def load(self, weights):\n"
+            "        self.speed = float((weights / 'driver_config.json').read_text())\n"
+            "        self.config = {'practice_probe': 1.0}\n"
+            "    def drive(self, observation):\n"
+            "        if observation.phase == 'practice' and self.config['practice_probe']:\n"
+            "            raise AssertionError('replay ran the camera probe')\n"
+            "        return Action(0.0, self.speed)\n"
             "    def choose_starting_tyre(self, info): return 'soft'\n"
         )
         weights = self.root / "weights"

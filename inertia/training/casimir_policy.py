@@ -39,6 +39,8 @@ def _check_checkout(checkout: Path) -> None:
 
 
 class _ExternalDriver(Driver, Protocol):
+    config: dict[str, float]
+
     def choose_starting_tyre(self, race_info: Mapping[str, Any]) -> str: ...
 
 
@@ -55,6 +57,7 @@ class CasimirDriver:
                 if name == "driver" or name == "inertia" or name.startswith("inertia."):
                     del sys.modules[name]
             self._driver = cast(_ExternalDriver, load_driver(checkout, "driver:Drive", weights_dir).__self__)
+        self._driver.config["practice_probe"] = 0.0
 
     def drive(self, observation: Observation) -> Action:
         return self._driver.drive(observation)

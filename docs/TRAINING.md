@@ -156,7 +156,9 @@ uv run --group train python -m inertia.training \
 ```
 
 The factory verifies the checkpoint and config hashes when importing them and
-uses the local worktree when benchmarking. Keep the worktree at that path (or
+uses the local worktree when benchmarking. The factory instance disables the
+practice-only camera probe so replay and solo laps measure driving actions;
+race behavior is unchanged. Keep the worktree at that path (or
 register again in a new registry); this external policy is not available on the
 Modal backend or through the submission selector. The other two policies need
 artifacts already staged in the same registry.
