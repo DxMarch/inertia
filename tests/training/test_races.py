@@ -21,10 +21,10 @@ class RaceTest(unittest.TestCase):
         races = []
         for job in race_jobs(rows):
             result = RaceResult(job, 1, True, None, False, 99, 104, 3, 1, 0, 0, 1, 5, 1, True, 1.2)
-            if job.policy == "dsq" and job.seed == 0:
-                result = replace(result, finished=False, retired="black_flag", disqualified=True)
-            if job.policy == "dnf":
-                result = replace(result, finished=False, race_time_s=None, adjusted_race_time_s=None)
+            if job.policy in ("dnf", "dsq") and job.seed == 0:
+                result = replace(result, finished=False, race_time_s=None, adjusted_race_time_s=None, scores=False)
+                if job.policy == "dsq":
+                    result = replace(result, retired="black_flag", disqualified=True)
             if job.policy == "lower_position":
                 result = replace(result, position=2, adjusted_race_time_s=95)
             if job.policy == "slow":
@@ -36,6 +36,34 @@ class RaceTest(unittest.TestCase):
         self.assertEqual([row.policy for row in ranked], ["fast", "slow", "lower_position", "dnf", "dsq"])
         self.assertEqual(ranked[0].evaluation.metrics["penalty_s"], 40)
         self.assertEqual(ranked[-1].evaluation.metrics["disqualifications"], 4)
+
+    def test_scoring_finishes_outrank_unscored_wins(self):
+        rows = [Result(name, "v1", Evaluation(0.1, {})) for name in ("winner", "scorer")]
+        races = []
+        for job in race_jobs(rows):
+            result = RaceResult(job, 1, True, None, False, 99, 99, 3, 0, 0, 0, 0, 0, 0, False, 1.2)
+            if job.policy == "winner":
+                result = replace(result, stops=job.seed)
+            elif job.seed == 0:
+                result = replace(result, position=3, race_time_s=110, adjusted_race_time_s=110, stops=1, scores=True)
+            else:
+                result = replace(
+                    result,
+                    finished=False,
+                    retired="black_flag",
+                    disqualified=True,
+                    race_time_s=None,
+                    adjusted_race_time_s=None,
+                    laps_completed=1,
+                )
+            races.append(result)
+        ranked = rank_races(rows, races)
+        self.assertEqual([row.policy for row in ranked], ["scorer", "winner"])
+        self.assertEqual(ranked[0].evaluation.metrics["scoring_finishes"], 4)
+        self.assertEqual(ranked[0].evaluation.metrics["unscored_no_stop"], 0)
+        self.assertEqual(ranked[0].evaluation.metrics["unscored_after_stop"], 0)
+        self.assertEqual(ranked[1].evaluation.metrics["unscored_no_stop"], 4)
+        self.assertEqual(ranked[1].evaluation.metrics["unscored_after_stop"], 4)
 
     def test_loaded_driver_and_official_strike_settings(self):
         driver = Mock()

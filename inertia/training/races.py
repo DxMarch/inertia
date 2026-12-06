@@ -145,6 +145,9 @@ def rank_races(offline: list[Result], races: Iterable[RaceResult], look: RaceLoo
         runs = [by_job[job] for job in race_jobs([row], look)]
         dsqs = sum(race.disqualified for race in runs)
         finishers = [race for race in runs if race.finished and not race.disqualified]
+        scoring_finishes = sum(race.scores for race in finishers)
+        unscored = [race for race in finishers if not race.scores]
+        unscored_no_stop = sum(race.stops == 0 for race in unscored)
         # Reserve P5 for unclassified results so progress-at-retirement is not treated as a finishing position.
         position = mean(race.position if race.finished and not race.disqualified else 5 for race in runs)
         times = [race.adjusted_race_time_s for race in finishers if race.adjusted_race_time_s is not None]
@@ -153,7 +156,9 @@ def rank_races(offline: list[Result], races: Iterable[RaceResult], look: RaceLoo
             "races": len(runs),
             "disqualifications": dsqs,
             "finishes": len(finishers),
-            "scoring_finishes": sum(race.scores for race in runs),
+            "scoring_finishes": scoring_finishes,
+            "unscored_no_stop": unscored_no_stop,
+            "unscored_after_stop": len(unscored) - unscored_no_stop,
             "mean_position": position,
             "strikes": sum(race.strikes for race in runs),
             "track_limit_strikes": sum(race.track_limit_strikes for race in runs),
@@ -164,7 +169,7 @@ def rank_races(offline: list[Result], races: Iterable[RaceResult], look: RaceLoo
         }
         if times:
             metrics["mean_adjusted_race_time_s"] = mean_time
-        rank = (dsqs, position, mean_time, row.policy, row.version)
+        rank = (-scoring_finishes, dsqs, position, mean_time, row.policy, row.version)
         ranked.append((rank, Result(row.policy, row.version, Evaluation(row.evaluation.score, metrics))))
     return [row for _, row in sorted(ranked, key=lambda entry: entry[0])]
 
