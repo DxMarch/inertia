@@ -1,8 +1,11 @@
+import os
+import shutil
 import unittest
 
 import numpy as np
 
 from inertia.racesim.camera import CarPose, Look, RaceCamera
+from inertia.racesim.godot_camera import GodotCamera, find_godot
 from inertia.racesim.track import RaceTrack
 
 
@@ -32,6 +35,30 @@ class RaceCameraTest(unittest.TestCase):
         self.assertGreater(changed.sum(), 30)
         rows = np.nonzero(changed.any(axis=1))[0]
         self.assertGreater(rows.mean(), 90)  # on the road, below the horizon
+
+
+class GodotCameraTest(unittest.TestCase):
+    def test_team_livery_follows_car_when_a_render_slot_is_reused(self):
+        try:
+            find_godot()
+        except FileNotFoundError as error:
+            self.skipTest(str(error))
+        if not os.environ.get("DISPLAY") and not shutil.which("xvfb-run"):
+            self.skipTest("Godot needs a display or xvfb-run")
+
+        track = RaceTrack.load("Spielberg")
+        camera = GodotCamera(track)
+        self.addCleanup(camera.close)
+        pose = track.geometry.point_at(5.0)
+        car_pose = track.geometry.point_at(6.0)
+        empty = camera.render(*pose)
+        red = camera.render(*pose, [CarPose(*car_pose, colour=(200, 30, 30))])
+        blue = camera.render(*pose, [CarPose(*car_pose, colour=(40, 90, 210))])
+
+        red_paint = red[:, :, 0].astype(int) - red[:, :, 2] > 40
+        blue_paint = blue[:, :, 2].astype(int) - blue[:, :, 0] > 40
+        self.assertGreater(np.count_nonzero(red_paint & blue_paint), 20)
+        np.testing.assert_array_equal(empty, camera.render(*pose))
 
 
 if __name__ == "__main__":
