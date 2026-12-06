@@ -36,31 +36,31 @@ class RaceTest(unittest.TestCase):
 
 
 class PitLaneTest(unittest.TestCase):
-    def test_pit_lane_stops_in_the_box_and_rejoins(self):
-        import math
+    def test_server_drives_the_stop_like_the_practice_telemetry(self):
         import types
 
         import numpy as np
 
-        from inertia.racesim.race import Car, RaceConfig, _pit_lane
+        from inertia.racesim.pit import PHASES, pit_lane
+        from inertia.racesim.race import Car, _pit_lane
         from inertia.racesim.track import RaceTrack
-        from inertia.racesim.venue import pit_lane
 
-        track, config = RaceTrack.load("Spielberg"), RaceConfig(track="Spielberg")
+        track = RaceTrack.load("Silverstone")
         car = Car(0, (255, 0, 0), "medium")
-        car.pit_requested, car.pit_compound, car.wear = True, "hard", 0.5
-        car.pit_until = math.inf
+        car.pit_requested, car.pit_compound, car.wear, car.pit_status = True, "hard", 0.5, "entering"
         agent = types.SimpleNamespace(state=np.zeros(7))
-        t, dt, stopped = 0.0, 0.01, 0.0
-        while car.pit_until is not None and t < 60:
-            _pit_lane(car, agent, track, config, t, dt)
-            stopped += dt if agent.state[3] == 0 else 0.0
+        t, dt, time_in = 0.0, 0.01, {}
+        while car.pit_status != "complete" and t < 60:
+            time_in[car.pit_status] = time_in.get(car.pit_status, 0.0) + dt
+            _pit_lane(car, agent, track, t, dt)
             t += dt
-        self.assertIsNone(car.pit_until)
-        self.assertEqual((car.stops, car.compound, car.wear), (1, "hard", 0.0))
-        self.assertAlmostEqual(stopped, config.pit_box_s, delta=0.05)
-        expected = pit_lane(track).length_m / config.pit_speed_mps + config.pit_box_s
-        self.assertAlmostEqual(t, expected, delta=0.1)
+        self.assertEqual((car.stops, car.compound, car.wear, car.pit_requested), (1, "hard", 0.0, False))
+        for name, _, duration in PHASES:
+            self.assertAlmostEqual(time_in[name], duration, delta=0.05)
+        lane = pit_lane(track)
+        self.assertAlmostEqual(lane.approach_s, 84.0)
+        self.assertAlmostEqual(lane.lateral_m, -2.77, delta=0.05)  # telemetry: 2.77 m off the centreline
+        self.assertAlmostEqual(track.geometry.project(agent.state[0], agent.state[1]).lateral_m, 0.0, delta=0.05)
 
 
 if __name__ == "__main__":

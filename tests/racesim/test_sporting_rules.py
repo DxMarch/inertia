@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from inertia.racesim.pit import pit_lane
 from inertia.racesim.race import (
     Action,
     Car,
@@ -66,15 +67,27 @@ class SportingRulesTest(unittest.TestCase):
         self.assertEqual(result["race_time_s"], 30.0)
         self.assertEqual(result["adjusted_race_time_s"], 35.0)
 
-    def test_stop_is_only_credited_inside_the_pit_window(self):
-        car = Car(0, (0, 0, 0), "medium")
+    def statuses(self, car, config, laps, request):
+        length = self.track.length_m
+        seen = []
+        for i in range(1, 128 * laps):
+            car.pit_requested = request(car)
+            self.move(car, length * (i % 128) / 128 + 0.01, False, float(i), config)
+            seen.append((car.travelled, car.pit_status))
+        return seen
+
+    def test_stop_only_starts_inside_the_pit_window(self):
         config = RaceConfig(laps=10, pit_window=(2, 2))
         length = self.track.length_m
-        for i in range(1, 128 * 3):
-            car.pit_requested = car.travelled > length  # past the entry for a lap-2 stop
-            self.move(car, length * (i % 128) / 128 + 0.01, False, float(i), config)
-            self.assertIsNone(car.pit_until)
-        self.assertGreater(car.travelled, 2 * length)
+        late = Car(0, (0, 0, 0), "medium")
+        seen = self.statuses(late, config, 4, lambda car: car.travelled > 2 * length)
+        self.assertEqual({status for _, status in seen}, {"not_required"})
+        early = Car(0, (0, 0, 0), "medium")
+        seen = self.statuses(early, config, 3, lambda car: True)
+        started = [travelled for travelled, status in seen if status == "approach"]
+        self.assertEqual(int(started[0] // length), 1)  # on lap 2, at the approach station
+        self.assertAlmostEqual(started[0] % length, pit_lane(self.track).approach_s, delta=3.0)
+        self.assertEqual(seen[-1][1], "entering")  # then the server takes over
 
     def test_wall_hit_is_the_fifth_strike(self):
         config = RaceConfig()
