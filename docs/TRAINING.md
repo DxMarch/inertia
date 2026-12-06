@@ -2,8 +2,9 @@
 
 ## Dataset
 
-The garage dataset, extracted to `data/gp-dataset/` (gitignored). Don't publish
-or mirror it, and never upload it with weights.
+Download the archive from the [team garage](https://cognition-grand-prix.vercel.app/garage),
+verify its SHA-256 below, and extract it to `data/gp-dataset/` (gitignored).
+Don't publish or mirror it, and never upload it with weights.
 
 | Pinned release | |
 | --- | --- |
@@ -51,8 +52,9 @@ uv run modal setup                   # browser login
 uv run modal profile current         # check it's your workspace with the credits
 ```
 
-Upload the dataset to a Modal Volume once per workspace, so jobs don't
-re-upload 2.4 GB. It stays private to that workspace:
+Check `uv run modal volume ls inertia-dataset /gp-dataset/shards` first. If all
+40 shards are already present, reuse the volume. Otherwise, upload the
+extracted dataset once per workspace; it stays private:
 
 ```sh
 uv run modal volume create inertia-dataset
@@ -60,8 +62,58 @@ uv run modal volume put inertia-dataset data/gp-dataset /gp-dataset
 uv run modal volume ls inertia-dataset /gp-dataset
 ```
 
-Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
-How to launch a training job will be documented with the Modal app itself.
+Jobs mount the volume and read `gp-dataset/manifest.json` and `gp-dataset/shards/`
+inside it.
+
+## Model factory
+
+Use `uv run python -m inertia.training` with `train POLICY`, `list`,
+`fetch POLICY VERSION DESTINATION`, or `benchmark [--format csv]`. By default
+the dataset is `data/gp-dataset` and artifacts are stored under `data/models`;
+override with `--dataset` and `--registry` before the subcommand. `train` prints
+the version, seed, manifest SHA-256 and held-out metrics. `fetch` copies a model
+to a new directory; its `weights/` is what the race driver loads.
+
+For remote training or ranking, use the same commands with `--backend modal`:
+
+```sh
+uv run python -m inertia.training --backend modal train mean
+uv run python -m inertia.training --backend modal list
+uv run python -m inertia.training --backend modal benchmark --format csv --lap-details solo-laps.json
+```
+
+The `inertia-model-factory` app uses the existing `inertia-dataset` Volume and
+creates the private `inertia-model-registry` Volume for versioned artifacts.
+The trainer defaults to CPU; add `--gpu A10G` after the policy for a GPU job.
+
+### Register a policy
+
+Put a training-only adapter under `inertia/training/`. Export a list or tuple
+of `PolicySpec(name, driver, train)` as `POLICIES` and pass the module name via
+`--plugin inertia.training.my_adapter` before `train` or `benchmark` (repeat for
+multiple modules). For Modal, keep plug-in code under `inertia/` so it ships
+with the job.
+
+```python
+from inertia.my_policy import Driver
+from inertia.training.policies import PolicySpec
+
+
+def train(shards, weights_dir, *, seed):
+    # Fit on shards and write the files that Driver.load(weights_dir) will read.
+    ...
+
+
+POLICIES = (PolicySpec("my-policy", Driver, train),)
+```
+
+The trainer receives only the training circuit shards. Each `Shard` has
+`track`, `segment`, and `renderer` fields and a `load()` method returning its
+arrays. Training can filter shards, use `shard.path` to load selected arrays,
+or use `dataset.pool_frame` for 160×120 input. The inference `Driver` is a
+no-argument constructor with `load(weights_dir)` and `drive(observation)`, as
+in the [runner contract](DRIVER.md). Keep its code outside `inertia/training/`
+and keep the training adapter out of race-time imports.
 
 ## Evaluation
 
@@ -70,3 +122,55 @@ Evaluate offline on Zandvoort, then drive local laps with the public simulator
 (Godot frames averaged down 2×), but the local renderer draws the track
 differently, so a model trained only on Godot frames may behave differently there
 (see [DATA.md](DATA.md#cameras)).
+
+The leaderboard runs one closed-loop solo lap per registered artifact on
+Spielberg, Silverstone, Spa and Zandvoort, using the same engine as
+`gp-sim lap`. Each lap starts with a fresh driver, seed 0 and a 130 s
+simulated cutoff (override with `--cutoff SECONDS`). Modal runs these jobs
+in parallel. The leaderboard orders by most valid laps, then fastest total
+time for drivers with four valid laps. Otherwise ties favor more completed
+laps (including ones invalidated by track limits), greater mean progress
+across circuits, fewer collisions, and fewer track-limit excursions. Offline
+score is the final performance tiebreaker. Use `--lap-details PATH` to save
+per-track completion, elapsed time, stop reason, progress, excursions and
+action p50/p99/max latency as JSON. Latency measures the driver call only,
+not rendering, loading or transport; it does not enforce a deadline.
+
+Offline score is the mean of steering MAE / 0.8 rad and speed MAE / 8 m/s
+(lower is better). Replay uses the same held-out Zandvoort frames for every
+artifact, with a fresh driver per episode or independent pose. It supplies
+recorded camera/speed and available tyre wear, not reconstructed opponent
+radar or race situation. Use `--offline-only` to skip laps and show steering
+and speed MAE/RMSE in physical units. Untrained policies are reported separately.
+Use repeatable `--policy NAME` to select entrants when a shared registry has
+artifacts whose plug-ins are not available in the current checkout.
+
+### Multi-car benchmark
+
+With the [team race simulator](https://github.com/DxMarch/inertia/tree/a4812115e4af9515267e83205a2176c4faf63e86)
+in your checkout, add the optional race leaderboard:
+
+```sh
+mkdir -p data
+uv run --group train python -m inertia.training --backend modal benchmark --format csv \
+  --race-leaderboard data/races.csv --race-details data/races.json > data/solo.csv
+```
+
+The solo table still goes to stdout. Each entrant starts fourth against three
+medium bots for three laps on each public circuit, with seeds 0 and 1. Modal
+runs each artifact/circuit/seed separately. The race table ranks most scoring
+finishes first, then fewest disqualifications, best average finishing position
+(P5 for a DNF or DSQ in the four-car field), and lowest mean penalty-adjusted
+finish time. Scoring finishes require a stop and two dry compounds. For
+classified finishes that scored zero, `unscored_no_stop` counts those without
+a stop and `unscored_after_stop` counts those that stopped without satisfying
+the compound rule.
+Individual results include raw and adjusted time, position, retirement,
+track-limit, wall and contact strikes, and penalty seconds. The fifth strike
+disqualifies a car; car contacts and the third track-limit breach add 5 s each.
+
+The benchmark's NumPy camera defaults to the garage-style `Look.dataset()`.
+Use `--race-look server` to reproduce the earlier benchmark's seeded server-style
+look. The race CSV/Markdown includes a `race_look` column and race JSON records
+the look on each job. Neither NumPy look reproduces the official camera,
+and bot opponents and CPU inference timings do not reproduce portal race conditions.
