@@ -6,8 +6,8 @@ How the official runner calls our driver. Source: the template's
 ## Lifecycle
 
 1. The runner imports `Drive` from `driver.py` at the repo root. Our `Drive` is
-   `inertia.driver.Driver`: currently the camera-only `cv_planner` plus rule-based
-   tyre and pit strategy, needing no weights.
+   `inertia.driver.Driver`: the camera CNN in `inertia/policy/cnn.py`
+   plus rule-based tyre and pit strategy. See [Weights](#weights).
 2. It constructs `Drive()` with no arguments and calls `load(weights_dir)` once,
    with the staged Hugging Face tree (or `None`).
 3. Before a race it may call `choose_starting_tyre(race_info) -> "soft" | "medium" | "hard"`.
@@ -29,6 +29,32 @@ What a missed deadline costs is unclear: we have assumed the car only misses tha
 step, but the template says a worker timeout closes its process. The local
 simulator enforces no time limits. `load` may only read files inside
 `weights_dir`; any failure there fails the run.
+
+## Weights
+
+`load` fails without these files at the root of the weights directory:
+
+- `inertia.weights.npz`: the CNN checkpoint, format `inertia-cnn-v1`. Float32
+  tensors (`conv{i}.weight`/`.bias` with batch norm folded in, then
+  `fc{i}.weight`/`.bias`) in PyTorch layout, plus a JSON `meta` string with the
+  crop, normalisation, strides, `flat_chw` and output indices. Inference is
+  NumPy only.
+- `driver_config.json` (optional): overrides `speed_cap`, `lost_speed`,
+  `steer_ema`, `steer_rate`, `speed_gain`, `pit_early` and `practice_probe`
+  (defaults in `inertia/driver.py`), and the radar traffic layer's `traffic*` and
+  `overtake*` keys (defaults in `inertia/strategy/traffic.py`; behind a stopped car
+  it stops at the standstill gap, `traffic_min_speed` 0).
+  - `pit_early` (default `true`): request the mandatory stop as soon as the pit
+    window opens, on the best compound we haven't used, and keep requesting it
+    until it is served. `false` leaves the lap to the tyre strategy's
+    `recommend_pit_action` (worn tyres or the last window lap).
+  - `practice_probe` (default `true`): in practice only, the first two actions
+    report the camera frame instead of driving, readable in portal telemetry.
+    Call 1: target speed `2 + height/1000 + width/1e6`, steering `mean pixel / 1e4`.
+    Call 2: target speed `2 + red fraction` (R > G+40 and R > B+40), steering
+    `green fraction / 100` (G > R+20 and G > B+20).
+  `"policy": "learned"` from older configs is accepted; any other policy and
+  unknown keys fail `load`.
 
 ## Observation
 
