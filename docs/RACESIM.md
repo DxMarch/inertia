@@ -51,7 +51,7 @@ and barriers from the map's runoff profiles, green grass, hills and a cloudy sky
 As reported by the organizers after GP1:
 
 - **Strikes:** every track-limit excursion (all four wheels past the white line), every new
-  car contact and every wall hit is a strike. `--max-strikes` (default 5) black-flags the car.
+  car contact (touching the same car again within 1 s is the same incident) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the car.
 - **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
   Local timing isn't the race's hardware, so it is off by default; the summary always counts
   steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
@@ -65,6 +65,7 @@ Scripted cars follow the centreline at a random lateral offset with their own to
 pit once near their compound's wear cliff, onto a compound from the tyre model. Noise makes
 them imperfect: steering jitter, a slowly wandering line, ±3% pace from lap to lap and about
 one mistake every three laps (a lock-up or running wide); `--no-opponent-noise` turns it off.
+They brake to keep 0.35 s (plus 0.25 m) behind a car directly ahead, and never pass.
 With `--opponent-policy` every opponent is a separate instance of that driver, with its own
 camera and observations. Smarter bots (difficulty levels, racing lines, passing) are parked on
 the `devin/1796536992-race-bots` branch.

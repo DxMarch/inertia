@@ -40,6 +40,9 @@ from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear
 
 WEAR_PER_M = 0.00022 * 1.35
 PIT_LANE_OFFSET_M = 0.9  # pit lane centre beyond the right-hand track edge
+CONTACT_GAP_S = 1.0
+CAR_LENGTH_M = 0.58  # f1tenth body length
+FOLLOW_HEADWAY_S = 0.35  # scripted cars keep this time gap (plus 0.25 m) to a car directly ahead
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
 
@@ -100,7 +103,7 @@ class Car:
     stops: int = 0
     finished_at: float | None = None
     retired: str | None = None
-    contact: set[int] = field(default_factory=set)
+    contact: dict[int, float] = field(default_factory=dict)  # partner -> last time touching
     control: tuple[float, float] = (0.0, 0.0)
     act: Callable[[Observation], Any] | None = None
     history: FrameHistory = field(default_factory=FrameHistory)
@@ -254,7 +257,8 @@ def run_race(
                     if car.expert is not None and car.pit_until is None and not car.retired:
                         px, py, pyaw = map(float, poses[car.index])
                         lap = car.lap(length)
-                        car.control = car.expert.control(px, py, pyaw, float(speeds[car.index]), car.station, lap)
+                        steer, target = car.expert.control(px, py, pyaw, float(speeds[car.index]), car.station, lap)
+                        car.control = (steer, _follow(car, target, cars, speeds, length))
                         _bot_pit(car, lap, config, length)
                 active = [car for car in policy_cars if not car.retired and car.finished_at is None or car.index == ego]
                 observations = {}
@@ -295,7 +299,7 @@ def run_race(
             new_poses = np.stack([np.asarray(state[k], float) for k in ("poses_x", "poses_y", "poses_theta")], 1)
             for car in cars:
                 _advance(car, new_poses[car.index], agents[car.index], track, config, t + PHYSICS_DT)
-            _contacts(cars, agents, env.unwrapped.sim, config)  # type: ignore[attr-defined]
+            _contacts(cars, agents, env.unwrapped.sim, config, t + PHYSICS_DT)  # type: ignore[attr-defined]
             for car in cars:
                 if car.finished_at is None and car.travelled >= config.laps * length:
                     car.finished_at = t + PHYSICS_DT
@@ -417,6 +421,20 @@ def _pit_lane(car: Car, agent, track: RaceTrack, config: RaceConfig, now: float,
         car.pit_until = None
 
 
+def _follow(car: Car, target: float, cars: list[Car], speeds: np.ndarray, length: float) -> float:
+    """Scripted cars brake for a car directly ahead instead of driving into it; they never pass."""
+    for other in cars:
+        if other is car or not _on_track(other) or abs(other.lateral - car.lateral) > 0.4:
+            continue
+        gap = (other.travelled - car.travelled) % length - CAR_LENGTH_M
+        own = float(speeds[car.index])
+        if 0 <= gap < 0.25 + FOLLOW_HEADWAY_S * own + 1.0:
+            ahead = float(speeds[other.index])
+            room = max(0.0, gap - 0.25) / (FOLLOW_HEADWAY_S * max(own, 1.0))
+            target = min(target, ahead * min(1.0, room) + max(0.0, room - 1.0))
+    return target
+
+
 def _gap_ahead_s(car: Car, cars: list[Car], speeds: np.ndarray, length: float) -> float | None:
     best = None
     for other in cars:
@@ -487,14 +505,17 @@ def _sl(g, x: float, y: float) -> tuple[float, float]:
     return p.s_m, p.lateral_m
 
 
-def _contacts(cars: list[Car], agents, sim, config: RaceConfig) -> None:
-    """New contact: 5% damage each, the rear car slows to the front car's speed, and overlapping cars separate."""
+def _contacts(cars: list[Car], agents, sim, config: RaceConfig, now: float) -> None:
+    """New contact: 5% damage each, the rear car slows to the front car's speed, and overlapping cars separate.
+
+    Touching the same car again within `CONTACT_GAP_S` of the last touch is the same incident.
+    """
     for car in cars:
         partner = int(sim.collision_idx[car.index])
         hit = partner >= 0 and _on_track(car) and _on_track(cars[partner])
         if hit:
             other = cars[partner]
-            if partner not in car.contact:
+            if now - car.contact.get(partner, -math.inf) > CONTACT_GAP_S:
                 car.damage = min(1.0, car.damage + 0.05)
                 car.contact_strikes += 1
                 _strike(car, config)
@@ -505,7 +526,8 @@ def _contacts(cars: list[Car], agents, sim, config: RaceConfig) -> None:
             dist = max(math.hypot(dx, dy), 1e-3)
             me[0] += 0.01 * dx / dist  # both cars get this push, in opposite directions
             me[1] += 0.01 * dy / dist
-        car.contact = {partner} if hit else set()
+        if hit:
+            car.contact[partner] = now
 
 
 def _latency(values: list[float]) -> dict[str, float]:
