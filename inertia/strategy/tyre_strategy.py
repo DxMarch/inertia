@@ -70,11 +70,13 @@ def _stint_score(
 
 def choose_starting_tyre(race_info: Mapping[str, Any]) -> str:
     """Select the starting dry compound ('soft', 'medium', or 'hard') for a race."""
-    available = tuple(race_info.get("available_compounds") or COMPOUNDS)
+    available: tuple[str, ...] = tuple(race_info.get("available_compounds") or COMPOUNDS)
     specs = race_info.get("compounds") or DEFAULT_COMPOUND_SPECS
     total_laps = int(race_info.get("total_laps", 10))
     track_length_m = float(race_info.get("track_length_m", 400.0))
     track_deg = float(race_info.get("track_degradation", 1.0))
+    if not race_info.get("mandatory_pit", True):
+        return max(available, key=lambda c: _stint_score(c, total_laps, track_length_m, track_deg, total_laps, specs))
     pit_start = max(1, int(race_info.get("pit_window_start_lap", 2)))
     pit_end = min(total_laps - 1, int(race_info.get("pit_window_end_lap", max(2, total_laps - 1))))
     require_two = bool(race_info.get("mandatory_two_compounds", True))

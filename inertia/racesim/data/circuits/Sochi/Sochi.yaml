@@ -1,0 +1,6 @@
+image: Sochi.png
+resolution: 0.05
+origin: [-145.70, -85.05, 0.0]
+negate: 0
+occupied_thresh: 0.45
+free_thresh: 0.196

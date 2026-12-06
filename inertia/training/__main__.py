@@ -13,6 +13,9 @@ from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import registry
+from inertia.training.race_benchmark import race_jobs as pinned_race_jobs
+from inertia.training.race_benchmark import rank_races as rank_pinned_races
+from inertia.training.race_benchmark import run_registered_race as run_pinned_race
 from inertia.training.races import (
     DEFAULT_RACE_LOOK,
     RACE_LOOKS,
@@ -37,6 +40,8 @@ def main(argv: list[str] | None = None) -> None:
     train.add_argument("policy")
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--gpu", help="Modal GPU type (e.g. A10G); omit for CPU")
+    train.add_argument("--resume-actor", type=Path, help="local residual PPO actor checkpoint")
+    train.add_argument("--learned-base", type=Path, help="PR #17 checkpoint file for learned-residual-ppo")
     commands.add_parser("list")
     fetch = commands.add_parser("fetch")
     fetch.add_argument("policy")
@@ -45,8 +50,10 @@ def main(argv: list[str] | None = None) -> None:
     benchmark = commands.add_parser("benchmark")
     benchmark.add_argument("--format", choices=("markdown", "csv"), default="markdown")
     benchmark.add_argument("--policy", action="append", help="rank only this policy's artifacts; repeatable")
-    benchmark.add_argument("--offline-only", action="store_true", help="skip the public simulator")
-    benchmark.add_argument("--cutoff", type=positive_seconds, default=130.0, help="simulated seconds per solo lap")
+    mode = benchmark.add_mutually_exclusive_group()
+    mode.add_argument("--offline-only", action="store_true", help="skip simulator evaluation")
+    mode.add_argument("--race", action="store_true", help="run three-lap races against three medium opponents")
+    benchmark.add_argument("--cutoff", type=positive_seconds, help="simulated seconds per solo lap or race")
     benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
     benchmark.add_argument("--race-leaderboard", type=Path, help="also run multi-car races and write their leaderboard")
     benchmark.add_argument("--race-details", type=Path, help="write individual multi-car results to this JSON file")
@@ -60,17 +67,34 @@ def main(argv: list[str] | None = None) -> None:
         specs = registry(args.plugin)
         if args.policy not in specs:
             parser.error(f"unknown policy {args.policy!r}; choices: {', '.join(sorted(specs))}")
+        if args.resume_actor is not None and args.policy != "garage-residual-ppo":
+            parser.error("--resume-actor is only supported by garage-residual-ppo")
+        if args.learned_base is not None and args.policy != "learned-residual-ppo":
+            parser.error("--learned-base is only supported by learned-residual-ppo")
+        if args.backend == "local" and args.policy == "learned-residual-ppo" and args.learned_base is None:
+            parser.error("local learned-residual-ppo training requires --learned-base")
         if args.backend == "modal":
             import modal
 
             from inertia.training.modal_app import app, train_remote
 
             with modal.enable_output(), app.run():
-                record = train_remote.with_options(gpu=args.gpu).remote(args.policy, args.plugin, args.seed)
+                resume_actor = args.resume_actor.read_bytes() if args.resume_actor is not None else None
+                learned_base = args.learned_base.read_bytes() if args.learned_base is not None else None
+                record = train_remote.with_options(gpu=args.gpu).remote(
+                    args.policy, args.plugin, args.seed, resume_actor, learned_base
+                )
         else:
             if args.gpu is not None:
                 parser.error("--gpu is for --backend modal; local device selection is up to the trainer")
-            record = train_model(specs[args.policy], Dataset.open(args.dataset), models, args.seed)
+            record = train_model(
+                specs[args.policy],
+                Dataset.open(args.dataset),
+                models,
+                args.seed,
+                resume_actor=args.resume_actor,
+                learned_base=args.learned_base,
+            )
         print(json.dumps(asdict(record), indent=2))
     elif args.command == "list":
         if args.backend == "modal":
@@ -98,6 +122,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.race_leaderboard is not None:
             if args.offline_only:
                 parser.error("--race-leaderboard requires closed-loop benchmarking")
+            if args.race:
+                parser.error("--race and --race-leaderboard are separate benchmark modes")
             outputs = [path.resolve() for path in (args.lap_details, args.race_details, args.race_leaderboard) if path]
             if len(outputs) != len(set(outputs)):
                 parser.error("benchmark output paths must be distinct")
@@ -105,15 +131,21 @@ def main(argv: list[str] | None = None) -> None:
                 require_race_simulator()
             except ModuleNotFoundError as error:
                 parser.error(str(error))
+        cutoff = args.cutoff if args.cutoff is not None else 240.0 if args.race else 130.0
         if args.backend == "modal":
-            from inertia.training.modal_app import app, benchmark_remote, lap_remote, race_remote
+            from inertia.training.modal_app import app, benchmark_remote, lap_remote, pinned_race_remote, race_remote
 
             with app.run():
                 rows, missing = benchmark_remote.remote(args.plugin, args.policy)
+                pinned_races = (
+                    list(pinned_race_remote.starmap((job, args.plugin, cutoff) for job in pinned_race_jobs(rows)))
+                    if args.race
+                    else []
+                )
                 laps = (
-                    []
-                    if args.offline_only
-                    else list(lap_remote.starmap((job, args.plugin, args.cutoff) for job in lap_jobs(rows)))
+                    list(lap_remote.starmap((job, args.plugin, cutoff) for job in lap_jobs(rows)))
+                    if not args.offline_only and not args.race
+                    else []
                 )
                 races = (
                     []
@@ -125,10 +157,13 @@ def main(argv: list[str] | None = None) -> None:
             rows, missing = rank_models(
                 specs, models, ReplayEvaluator(Dataset.open(args.dataset).test), policies=args.policy
             )
+            pinned_races = (
+                [run_pinned_race(job, specs, models, cutoff) for job in pinned_race_jobs(rows)] if args.race else []
+            )
             laps = (
-                []
-                if args.offline_only
-                else [run_registered_lap(job, specs, models, args.cutoff) for job in lap_jobs(rows)]
+                [run_registered_lap(job, specs, models, cutoff) for job in lap_jobs(rows)]
+                if not args.offline_only and not args.race
+                else []
             )
             races = (
                 []
@@ -139,13 +174,18 @@ def main(argv: list[str] | None = None) -> None:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
         if not rows:
             parser.error("no trained artifacts to benchmark; run train first")
+        if pinned_races:
+            sim = pinned_races[0].summary
+            print(f"Race simulator: {sim['simulator_tag']} ({sim['simulator_commit']})", file=sys.stderr)
         if args.offline_only:
             print(render(rows, args.format), end="")
         else:
-            print(render(rank_laps(rows, laps), args.format, score_label="offline_score"), end="", flush=True)
+            ranked = rank_pinned_races(rows, pinned_races) if args.race else rank_laps(rows, laps)
+            print(render(ranked, args.format, score_label="offline_score"), end="", flush=True)
         if args.lap_details is not None:
             args.lap_details.parent.mkdir(parents=True, exist_ok=True)
-            args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
+            details = [asdict(race) for race in pinned_races] if args.race else [asdict(lap) for lap in laps]
+            args.lap_details.write_text(json.dumps(details, indent=2) + "\n")
         if args.race_leaderboard is not None:
             args.race_leaderboard.parent.mkdir(parents=True, exist_ok=True)
             args.race_leaderboard.write_text(render_races(rows, races, args.format, race_look))
