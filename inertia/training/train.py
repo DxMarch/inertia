@@ -1,10 +1,17 @@
 """Train the inertia camera CNN on Modal and export a NumPy checkpoint.
 
     uv run modal run inertia/training/train.py --name v1-all --all-tracks [--epochs 25] [--speed-input]
+    uv run modal run inertia/training/train.py --name d1-all --all-tracks --dagger iter0,iter1
 
 Reads /data/v1/{frames120x160.npy,labels.npz} (from preprocess.py) on the
 `inertia-dataset` volume and writes /data/v1/runs/<name>/{inertia.weights.npz,
 reference.npz, report.json, model.pt}. Zandvoort is held out unless --all-tracks.
+
+`--dagger a,b` adds DAgger rollouts from /data/dagger/{a,b}/*.npz (written by
+`inertia.training.dagger.collect`; simulator camera, expert labels) as an extra
+`dagger_oracle` teacher with `--dagger-share` of each epoch's draws. Every 10th
+file is held out for validation. The driver then uses the `dagger_oracle` speed
+head unless `--use-teacher` says otherwise.
 """
 
 import modal
@@ -34,6 +41,8 @@ def train(
     use_teacher: str = "map_teacher",
     speed_dropout: float = 0.5,
     all_tracks: bool = False,
+    dagger: str = "",
+    dagger_share: float = 0.5,
 ):
     import json
     import math
@@ -49,14 +58,38 @@ def train(
     rng = np.random.default_rng(seed)
     dev = "cuda"
     root = Path("/data/v1")
-    L = np.load(root / "labels.npz")
+    with np.load(root / "labels.npz") as labels:
+        L = {k: np.asarray(labels[k]) for k in labels.files}
     tracks, segments = list(L["tracks"]), list(L["segments"])
     assert list(L["teachers"]) == TEACHERS
-    frames = torch.from_numpy(np.load(root / "frames120x160.npy")).to(dev)  # N,120,160,3 uint8
-    lab = {
-        k: torch.from_numpy(L[k]).to(dev)
-        for k in ("track", "segment", "teacher", "steer", "speed", "meas_speed", "curvature", "is_recovery")
-    }
+    teachers = TEACHERS + (["dagger_oracle"] if dagger else [])
+    frames_np = np.load(root / "frames120x160.npy")  # N,120,160,3 uint8
+    keys = ("track", "segment", "teacher", "steer", "speed", "meas_speed", "curvature", "is_recovery")
+    dag_val = np.zeros(len(L["steer"]), bool)
+    if dagger:
+        segments.append("dagger")
+        extra: dict[str, list[np.ndarray]] = {k: [] for k in keys}
+        extra_frames, extra_val = [], []
+        files = [f for d in dagger.split(",") for f in sorted(Path("/data/dagger", d).glob("*.npz"))]
+        for i, f in enumerate(files):
+            with np.load(f, allow_pickle=False) as z:
+                n = len(z["steer"])
+                extra_frames.append(z["frames"])
+                extra["track"].append(np.full(n, tracks.index(str(z["track"])), L["track"].dtype))
+                extra["segment"].append(np.full(n, len(segments) - 1, L["segment"].dtype))
+                extra["teacher"].append(np.full(n, len(teachers) - 1, L["teacher"].dtype))
+                for k in ("steer", "speed", "meas_speed", "curvature"):
+                    extra[k].append(z[k].astype(L[k].dtype))
+                extra["is_recovery"].append(np.zeros(n, L["is_recovery"].dtype))
+                extra_val.append(np.full(n, i % 10 == 9))
+        frames_np = np.concatenate([frames_np, *extra_frames])
+        for k in keys:
+            L[k] = np.concatenate([L[k], *extra[k]])
+        dag_val = np.concatenate([dag_val, *extra_val])
+        print("dagger files", len(files), "frames", sum(map(len, extra_frames)))
+    frames = torch.from_numpy(frames_np).to(dev)
+    del frames_np
+    lab = {k: torch.from_numpy(L[k]).to(dev) for k in keys}
     excluded = [segments.index(s) for s in exclude_segments.split(",") if s]
     test_track = tracks.index("Zandvoort")
     seg_np, track_np, teacher_np = L["segment"], L["track"], L["teacher"]
@@ -64,17 +97,21 @@ def train(
     stalled = (L["meas_speed"] < 0.1) & (L["speed"] < 0.1)
     usable = ~np.isin(seg_np, excluded) & ~stalled
     print("dropped stalled rows", int(stalled.sum()))
-    train_idx = np.flatnonzero(usable & ((track_np != test_track) | all_tracks))
-    test_idx = np.flatnonzero(track_np == test_track)
+    is_dagger = seg_np == segments.index("dagger") if dagger else np.zeros(len(seg_np), bool)
+    train_idx = np.flatnonzero(usable & ((track_np != test_track) | all_tracks) & ~dag_val)
+    test_idx = np.flatnonzero((track_np == test_track) & ~is_dagger)  # Godot Zandvoort only
+    dag_val_idx = np.flatnonzero(dag_val)
     # Teacher-balanced sampling: map_teacher + recovery_map_teacher get half of each epoch's draws.
-    tw = np.zeros(len(TEACHERS))
-    for t in range(len(TEACHERS)):
+    tw = np.zeros(len(teachers))
+    for t in range(len(teachers)):
         tw[t] = (teacher_np[train_idx] == t).sum()
     share = np.array([0.30, 0.20, 0.20, 0.30, 0.0])
+    if dagger:
+        share = np.r_[share * (1 - dagger_share), dagger_share]
     row_w = share[teacher_np[train_idx]] / np.maximum(tw[teacher_np[train_idx]], 1)
     row_w /= row_w.sum()
-    per_teacher = dict(zip(TEACHERS, tw.astype(int), strict=True))
-    print("train", len(train_idx), "test", len(test_idx), "per-teacher", per_teacher)
+    per_teacher = dict(zip(teachers, tw.astype(int), strict=True))
+    print("train", len(train_idx), "test", len(test_idx), "per-teacher", per_teacher, "dagger val", len(dag_val_idx))
 
     class Net(nn.Module):
         def __init__(self):
@@ -90,7 +127,7 @@ def train(
             self.drop = nn.Dropout(0.3)
             self.fc0 = nn.Linear(flat + int(speed_input), 128)
             # [shared steer, per-teacher speed x5, curvature]
-            self.fc1 = nn.Linear(128, 1 + len(TEACHERS) + 1)
+            self.fc1 = nn.Linear(128, 1 + len(teachers) + 1)
 
         def forward(self, x, speed=None):
             x = self.drop(self.features(x).flatten(1))
@@ -166,7 +203,7 @@ def train(
     steps_per_epoch = len(train_idx) // batch
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=epochs * steps_per_epoch, pct_start=0.1)
-    use_t = TEACHERS.index(use_teacher)
+    use_t = teachers.index(use_teacher)
 
     @torch.no_grad()
     def evaluate(idx_np):
@@ -208,6 +245,7 @@ def train(
                 steer_corr_own=float(np.corrcoef(p[m, 2], ts)[0, 1]),
                 sign_own=float((np.sign(p[m, 2]) == np.sign(ts))[big].mean()) if big.any() else None,
                 speed_mae_own=float(np.abs(p[m, 3] - tv).mean()),
+                speed_mae_use=float(np.abs(p[m, 1] - tv).mean()),
                 speed_use_p10_50_90=np.percentile(p[m, 1], [10, 50, 90]).round(2).tolist(),
             )
         return res
@@ -232,9 +270,16 @@ def train(
             tot += parts
         ev = evaluate(test_idx)
         evin = evaluate(val_in)
+        evd = evaluate(dag_val_idx)["ALL"] if len(dag_val_idx) else None
         key = ev["map_reference"]["steer_mae_own"]
         history.append(
-            dict(epoch=epoch + 1, loss=(tot / steps_per_epoch).round(4).tolist(), test=ev, train_val=evin["ALL"])
+            dict(
+                epoch=epoch + 1,
+                loss=(tot / steps_per_epoch).round(4).tolist(),
+                test=ev,
+                train_val=evin["ALL"],
+                dagger_val=evd,
+            )
         )
         print(
             f"ep {epoch + 1:2d} {time.time() - t0:5.0f}s loss {np.round(tot / steps_per_epoch, 4)} "
@@ -243,6 +288,12 @@ def train(
             f"ALL mae {ev['ALL']['steer_mae_own']:.4f} spd mae {ev['map_reference']['speed_mae_own']:.3f}",
             flush=True,
         )
+        if evd:
+            print(
+                f"   dagger-val steer mae {evd['steer_mae_own']:.4f} corr {evd['steer_corr_own']:.3f} "
+                f"speed mae {evd['speed_mae_own']:.3f}",
+                flush=True,
+            )
     # v1: keep the final epoch (no selection on the test track).
     out_dir = root / "runs" / name
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -272,7 +323,7 @@ def train(
         steer_scale=STEER_SCALE,
         speed_scale=SPEED_SCALE,
         speed_input=speed_input,
-        teachers=TEACHERS,
+        teachers=teachers,
         run=name,
         epochs=epochs,
         seed=seed,
@@ -305,5 +356,19 @@ def main(
     lr: float = 2e-3,
     seed: int = 0,
     all_tracks: bool = False,
+    dagger: str = "",
+    dagger_share: float = 0.5,
+    use_teacher: str = "",
 ):
-    train.remote(name, epochs, speed_input, exclude_segments, lr=lr, seed=seed, all_tracks=all_tracks)
+    train.remote(
+        name,
+        epochs,
+        speed_input,
+        exclude_segments,
+        lr=lr,
+        seed=seed,
+        all_tracks=all_tracks,
+        dagger=dagger,
+        dagger_share=dagger_share,
+        use_teacher=use_teacher or ("dagger_oracle" if dagger else "map_teacher"),
+    )

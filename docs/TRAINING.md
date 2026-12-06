@@ -92,6 +92,18 @@ uv run modal volume get inertia-dataset v1/runs/v1-all runs/                  # 
 uv run python -m inertia.training.check_port runs/v1-all                      # NumPy == PyTorch
 ```
 
+DAgger: collect rollouts with `inertia.training.dagger.collect` (see
+[Simulator tools](#simulator-tools)), upload them to `/dagger/<iteration>/` on the
+volume and pass `--dagger iter0,iter1` to `train.py`. They become a sixth teacher,
+`dagger_oracle`, with `--dagger-share` (default 0.5) of each epoch's draws, and the
+exported speed head switches to it; every 10th rollout file is held out as
+`dagger_val` in `report.json`.
+
+```sh
+uv run modal volume put inertia-dataset runs/dagger/iter1 /dagger/iter1
+uv run modal run inertia/training/train.py --name d1-all --all-tracks --dagger iter0,iter1
+```
+
 `runs/` is gitignored. Add a `driver_config.json` (see
 [DRIVER.md](DRIVER.md#weights)), drive local laps, then publish as in
 [SUBMITTING.md](SUBMITTING.md).
