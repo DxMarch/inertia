@@ -103,3 +103,31 @@ Evaluate offline on Zandvoort, then drive local laps with the public simulator
 (Godot frames averaged down 2×), but the local renderer draws the track
 differently, so a model trained only on Godot frames may behave differently there
 (see [DATA.md](DATA.md#cameras)).
+
+## Simulator tools
+
+Training-only tools in `inertia/training/` that run our `Driver` (or a privileged
+map expert) in the public simulator's physics. They keep local state outside git:
+in `$INERTIA_WORK` if set (`mlflow/`, `weights_runs/`), otherwise in `runs/`.
+
+| Module | What it does |
+| --- | --- |
+| `run_laps` | Local `gp-sim` laps over tracks × seeds of the committed tree, offline and single-threaded like the worker; logs to MLflow |
+| `sweep_speed` | `run_laps` for several `speed_gain` values, one MLflow run each |
+| `tracking` | MLflow store (experiment `inertia-driver`, one run per `run_key` tag); `import-train <run dir>` logs a `report.json` |
+| `race_harness` | Multi-car races (scenarios `one_ahead`, `grid`, `train`, `stopped`) with a radar built from true poses: tests the traffic layer, not vision |
+| `dagger.expert` | Pure-pursuit expert on the centreline with a curvature speed profile |
+| `dagger.rollout` | Closed-loop rollouts with the expert's labels, noise bursts, expert takeovers and track-edge margins |
+| `dagger.collect` | DAgger data: our driver drives, the expert labels every visited state |
+| `dagger.oracle_laps`, `dagger.margin_laps` | Expert laps over a grid of limits; our laps with the closest approach to the track edge |
+
+```sh
+uv run python -m inertia.training.run_laps --run-key d1-all --weights runs/d1-all --seeds 0 1
+uv run python -m inertia.training.race_harness out.json --weights runs/d1-all --scenarios stopped one_ahead
+uv run python -m inertia.training.dagger.collect runs/dagger/iter1 --weights runs/d1-all --lat 9 --brake 10
+uv run mlflow ui --backend-store-uri sqlite:///runs/mlflow/mlflow.db
+```
+
+The tools switch the practice probe off, since rollouts use the `practice` phase.
+The simulator camera is not the race's Godot camera, so DAgger frames come from a
+different renderer than the garage dataset.

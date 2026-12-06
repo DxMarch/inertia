@@ -17,6 +17,7 @@ dev = [
     "mypy",
     "modal>=1.7.0",
     "cognition-grand-prix-sim",
+    "mlflow>=3.18.0",
 ]
 # Training only: never needed by the submitted policy at inference time.
 train = [
