@@ -17,9 +17,12 @@ def camera_features(frame: np.ndarray) -> np.ndarray:
     h, w, channels = frame.shape
     if (h, w, channels) not in ((120, 160, 3), (240, 320, 3)):
         return np.zeros(FEATURE_SHAPE, dtype=np.uint8)
-    if h == 240:
-        frame = frame.reshape(120, 2, 160, 2, 3).mean(axis=(1, 3), dtype=np.float32)
-    pooled = frame.reshape(30, 4, 40, 4, 3).mean(axis=(1, 3), dtype=np.float32)
+    block = h // 30
+    rows = frame.reshape(30, block, w, 3).sum(axis=1, dtype=np.uint16)
+    pooled = rows[:, ::block].copy()
+    for offset in range(1, block):
+        pooled += rows[:, offset::block]
+    pooled = pooled.astype(np.float32) / (block * block)
     return np.asarray(np.rint(pooled), dtype=np.uint8)
 
 

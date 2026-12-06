@@ -12,20 +12,27 @@ from inertia.driver import Driver as RaceDriver
 from inertia.perception.cv_planner import _DISTANCES, _LATERAL, _centerline, _ground_pixels
 from inertia.perception.garage_policy import ActorCritic, camera_features, traffic_features
 
+_LINE_ROWS = int(np.searchsorted(_DISTANCES, 6, side="right"))
+_LINE_DISTANCES = _DISTANCES[:_LINE_ROWS]
+_LINE_INDICES = np.arange(_LINE_ROWS)
+
 
 def road_centres(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     rows, columns, visible = _ground_pixels(*frame.shape[:2])
-    pixels = frame[rows[:, None], columns].astype(np.float32)
-    light = pixels.min(axis=2)
-    near_white = pixels.max(axis=2) - light < 45
+    visible = visible[:_LINE_ROWS]
+    red, green, blue = frame[rows[:_LINE_ROWS, None], columns[:_LINE_ROWS]].transpose(2, 0, 1)
+    light = np.minimum(np.minimum(red, green), blue)
+    near_white = np.maximum(np.maximum(red, green), blue) - light < 45
+    ordered = np.sort(np.where(visible, light, 255), axis=1)
+    rank = np.maximum(0, visible.sum(axis=1) - 1) * 0.25
+    lower = rank.astype(int)
+    upper = np.ceil(rank).astype(int)
+    lo, hi = ordered[_LINE_INDICES, lower], ordered[_LINE_INDICES, upper]
+    quartiles = lo + (hi - lo) * (rank - lower)
+    markings = (light >= np.maximum(105, quartiles + 23)[:, None]) & near_white & visible
     centers, distances = [], []
     expected, width = 0.0, 1.96
-    for distance, row, white, in_view in zip(_DISTANCES, light, near_white, visible, strict=True):
-        if distance > 6:
-            break
-        if not in_view.any():
-            continue
-        bright = (row >= max(105.0, float(np.percentile(row[in_view], 25)) + 23.0)) & white & in_view
+    for distance, bright in zip(_LINE_DISTANCES, markings, strict=True):
         changes = np.flatnonzero(np.diff(bright, prepend=False, append=False))
         edges = (_LATERAL[changes[::2]] + _LATERAL[changes[1::2] - 1]) / 2
         sizes = changes[1::2] - changes[::2]
@@ -106,6 +113,7 @@ class Driver(RaceDriver):
         super().load(weights_dir)
         if weights_dir is None:
             raise ValueError("residual PPO weights are required")
+        torch.set_num_threads(1)
         self.model = ActorCritic()
         self.model.load_state_dict(torch.load(weights_dir / "actor.pt", map_location="cpu", weights_only=True))
         self.model.eval()
