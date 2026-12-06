@@ -192,11 +192,14 @@ class Expert:
             target = min(target, max(0.3, limit))
             if gap < 0.2:  # nearly touching: drop below its speed straight away
                 target = min(target, 0.8 * car.speed)
-            straight = self._turn_sign(station, 4.0) == 0
-            if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and straight:
-                room_left = left - car.lateral_m
-                room_right = car.lateral_m + right
-                side = 1.0 if room_left > room_right else -1.0
+            turn = self._turn_sign(station, 4.0)
+            room_left = left - car.lateral_m
+            room_right = car.lateral_m + right
+            # on a straight, pass on the side with more room; hard bots also dive down the inside under braking
+            side = 0.0 if turn else (1.0 if room_left > room_right else -1.0)
+            if turn and self.skill.defend and (room_left if turn > 0 else room_right) > 0.6:
+                side = turn
+            if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and side:
                 self.pass_side = car.lateral_m + side * 0.42 - self._offset(station)  # step out beside it
         elif self.pass_side and not any(-1.0 < t.gap_m < 0.8 and abs(t.lateral_m - lateral) < 0.6 for t in traffic):
             self.pass_side *= 0.9  # rejoin the line once clear

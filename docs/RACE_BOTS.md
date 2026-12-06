@@ -20,7 +20,7 @@ Scripted opponents for `inertia.racesim`, like the AI of an F1 game: three level
 
 Traffic behaviour: brake to keep a speed-dependent gap (0.3 m + 0.35 s) to a car on the
 current or planned line, drop below its speed when nearly touching, step out to the side
-with more room on straights to pass, keep a car's width from a car alongside, and drift to
+with more room on straights to pass (hard bots also dive down the inside under braking), keep a car's width from a car alongside, and drift to
 the inside of the next corner when a faster car is close behind.
 
 Recovery: off the road or pointing more than 0.7 rad away from it (after running wide, a
@@ -38,5 +38,5 @@ faster car within 3 m behind go by, and races again once back on the road and li
 
 1. Check the hard racing line never puts four wheels out on all circuits.
 2. Start-of-race behaviour: grid launch spacing and turn-1 pile-ups.
-3. Passing under braking, not only on straights; yielding when a pass is lost.
+3. Yielding when a pass is lost.
 4. Clips of bot racing for review (chase view + onboard).

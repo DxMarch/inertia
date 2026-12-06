@@ -77,7 +77,7 @@ class RaceConfig:
     opponents: int = 3
     grid_slot: int = 3  # 0 = pole
     seed: int = 0
-    difficulty: str = "medium"  # bots: easy, medium, hard or expert
+    difficulty: str = "medium"  # bots: easy, medium or hard
     track_degradation: float = 1.0
     track_abrasion: float = 1.0
     pit_window: tuple[int, int] = (2, 9)
