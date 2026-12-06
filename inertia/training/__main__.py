@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> None:
     benchmark.add_argument("--policy", action="append", help="rank only this policy's artifacts; repeatable")
     mode = benchmark.add_mutually_exclusive_group()
     mode.add_argument("--offline-only", action="store_true", help="skip simulator evaluation")
-    mode.add_argument("--race", action="store_true", help="run three-lap races against three medium opponents")
+    mode.add_argument("--race", action="store_true", help="run three-lap races against three bot opponents")
     benchmark.add_argument("--cutoff", type=positive_seconds, help="simulated seconds per solo lap or race")
     benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
     benchmark.add_argument("--race-leaderboard", type=Path, help="also run multi-car races and write their leaderboard")

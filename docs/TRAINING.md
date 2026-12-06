@@ -84,7 +84,8 @@ uv run python -m inertia.training --backend modal benchmark --format csv --lap-d
 
 The `inertia-model-factory` app uses the existing `inertia-dataset` Volume and
 creates the private `inertia-model-registry` Volume for versioned artifacts.
-The trainer defaults to CPU; add `--gpu A10G` after the policy for a GPU job.
+`train` runs on a Modal L4 GPU with 16 CPUs by default; pass `--gpu A10G` (or another
+Modal GPU type) after the policy to change it. Simulator rollouts run on the CPUs.
 
 ### Register a policy
 
@@ -186,10 +187,10 @@ when available and reads from the local garage dataset. Modal saves the actor
 and rollout metadata to the versioned model registry, not to Git.
 
 PPO verifies the race simulator source/assets against
-[`rl-sim-multicar-2026-12-06-v5`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06-v5)
-(`0465daf8461033d2e48522de726c1a49a482201c`) before training. It runs four
+[`rl-sim-botai-2026-12-06`](https://github.com/DxMarch/inertia/tree/rl-sim-botai-2026-12-06)
+(`d2c29d7db6a6e9a5498a56855fc9150a300d3e3b`, Sofia's bot AI) before training. It runs four
 updates on six circuits (Zandvoort remains held out), using the NumPy renderer
-in three-lap races against three medium bots with a lap-two pit window.
+in three-lap races against three bots with a lap-two pit window.
 Reward favors progress per tick, penalizes time, off-track driving, strikes,
 sporting time penalties and fifth-strike disqualification, and rewards scoring
 a finish. The actor is not credited for server-controlled pit-lane steps.
@@ -202,11 +203,11 @@ zero-output actor over a white-line camera planner with radar-based following
 distance. PPO learns bounded steering and speed corrections; the planner still
 caps following speed and the existing tyre strategy requests pit stops. The
 curriculum cycles through the public training circuits: three two-lap races
-against one easy bot, then nine three-lap races against three medium bots.
+against one bot, then nine three-lap races against three bots.
 Training races use a lap-two pit window. Zandvoort stays held out. After
 updates 3, 9 and 12, deterministic driving on the unaugmented race camera on the
 training circuits selects the checkpoint with the most scoring finishes and then
-fewest strikes against three medium bots, followed by solo laps and traffic progress.
+fewest strikes against three bots, followed by solo laps and traffic progress.
 Rollouts and checkpoint selection use racesim's NumPy `Look.dataset()` preset.
 Rollouts add seeded brightness, contrast and small
 pixel shifts on the actor input. The camera planner sees the original frame.
@@ -234,17 +235,20 @@ and the applied deltas never exceed 0.012 rad or 0.25 m/s. Only the actor's
 rollout inputs receive the residual brightness, contrast and pixel-shift
 augmentation.
 
-Rollouts use three medium opponents and the v5 NumPy dataset look. Checkpoints
+Each of 40 updates runs 12 three-lap rollout races in parallel (one CPU process
+each, grid slots 1–4) against three bot-AI opponents on the NumPy dataset look;
+the PPO update runs on the GPU. Every 5 updates, checkpoints
 are compared with the exact teacher artifact on Spielberg, Spa and Silverstone
 at seeds 12, 23 and 34; Zandvoort stays out of rollout training and selection.
-A candidate must match or improve the teacher's scoring finishes **and** have
-strictly fewer strikes. If none qualifies, the published `weights/` directory
+Selection is safety first: a candidate may not add disqualifications or lose
+scoring finishes, and must have fewer at-fault contacts plus strikes, or the same
+and a faster scoring time. If none qualifies, the published `weights/` directory
 contains only the teacher. `challenger/actor.pt` is kept separately for
 benchmarking, not selected automatically. See `training.json` for the teacher
 identity, validation totals and per-race simulator pin.
 
 ```sh
-uv run python -m inertia.training --backend modal --plugin inertia.training.learned_ppo train learned-residual-ppo --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.learned_ppo train learned-residual-ppo
 ```
 
 For local training or a Modal workspace without the teacher registered, pass
@@ -320,7 +324,7 @@ uv run --group train python -m inertia.training --backend modal benchmark --form
 ```
 
 The solo table still goes to stdout. Each entrant starts fourth against three
-medium bots for three laps on each public circuit, with seeds 0 and 1. Modal
+bots for three laps on each public circuit, with seeds 0 and 1. Modal
 runs each artifact/circuit/seed separately. The race table ranks most scoring
 finishes first, then fewest disqualifications, best average finishing position
 (P5 for a DNF or DSQ in the four-car field), and lowest mean penalty-adjusted
@@ -329,8 +333,9 @@ classified finishes that scored zero, `unscored_no_stop` counts those without
 a stop and `unscored_after_stop` counts those that stopped without satisfying
 the compound rule.
 Individual results include raw and adjusted time, position, retirement,
-track-limit, wall and contact strikes, and penalty seconds. The fifth strike
-disqualifies a car; car contacts and the third track-limit breach add 5 s each.
+track-limit and wall strikes, at-fault contacts, and penalty seconds. The fifth
+track-limit or wall strike or the third at-fault contact black-flags a car; each
+at-fault contact and the third track-limit breach add 5 s.
 
 The benchmark's NumPy camera defaults to the garage-style `Look.dataset()`.
 Use `--race-look server` to reproduce the earlier benchmark's seeded server-style
@@ -339,8 +344,8 @@ the look on each job. Neither NumPy look reproduces the official camera,
 and bot opponents and CPU inference timings do not reproduce portal race conditions.
 
 To reproduce the PPO comparison protocol from PR #21 instead, use
-`benchmark --race`. It verifies the v5 simulator pin, runs one three-lap
-dataset-look race per public circuit with three medium bots, and writes the
+`benchmark --race`. It verifies the simulator pin, runs one three-lap
+dataset-look race per public circuit with three bots, and writes the
 race-only table to stdout. It ranks scoring finishes first, then total adjusted
 time for a perfect result; otherwise it compares finishes, progress,
 disqualifications and strikes before offline error. In this mode
