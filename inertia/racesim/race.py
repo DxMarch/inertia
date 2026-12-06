@@ -52,6 +52,7 @@ WEAR_PER_M_SHORT, WEAR_PER_M_LONG, SHORT_RACE_LAPS = 0.0005, 0.00022, 8
 WEAR_LATERAL_BASE, WEAR_LATERAL_LOAD = 1.337, 0.238
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
+WALL_CLEARANCE_M = 0.2  # a car that hits the wall is put back this far inside the road edge (assumption)
 WALL_GAP_S = 1.0  # touching the wall again within this is the same incident
 QUALIFYING_DEADLINE_MS = 100.0
 
@@ -449,6 +450,10 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
             if car.damage >= 1.0:
                 _retire(car, "damage", config)
         car.last_wall_hit = now
+        # Back off the wall onto the road edge, or f1tenth's wall check keeps stopping the car there.
+        right, left = (float(w) for w in g.width_at(car.station))
+        lateral = min(max(car.lateral, WALL_CLEARANCE_M - right), left - WALL_CLEARANCE_M)
+        agent.state[0], agent.state[1], _ = g.point_at(car.station, lateral)
 
 
 def _keep_heading_on_wall_hits(env) -> None:
