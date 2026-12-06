@@ -46,6 +46,17 @@ DEFAULT_CONFIG: dict[str, float] = {
     "steer_ema": 0.5,  # weight of the new steering value in an EMA
     "steer_rate": 0.25,  # max steering change per step, rad
     "speed_gain": 1.0,  # multiplier on the predicted speed, before grip scaling and the cap
+    # Adaptive speed gain (off by default): start at `speed_gain`, raise by `gain_step` after each
+    # `gain_raise_m` metres (default: one lap) without a new strike, up to `gain_max`; each new strike
+    # drops it by `gain_drop` (not below `gain_floor`) and restarts the clean distance; at
+    # `gain_freeze_strikes` strikes it never rises again.
+    "adaptive_gain": 0.0,
+    "gain_max": 1.15,
+    "gain_step": 0.02,
+    "gain_drop": 0.1,
+    "gain_floor": 0.8,
+    "gain_freeze_strikes": 2.0,
+    "gain_raise_m": 0.0,  # 0: one lap (track_length_m)
     "pit_early": 1.0,  # 1: serve the mandatory stop as soon as the pit window opens
     "practice_probe": 1.0,  # 1: encode camera-frame facts in the first two practice actions
     **TRAFFIC_DEFAULTS,
@@ -61,6 +72,12 @@ class Driver:
         self.track_length_m = 400.0
         self.pit_compound: str | None = None
         self.calls = 0
+        self._reset_gain()
+
+    def _reset_gain(self) -> None:
+        self.gain = self.config["speed_gain"]
+        self._strikes = 0
+        self._clean_m = 0.0
 
     def load(self, weights_dir: Path | None) -> None:
         if weights_dir is None:
@@ -82,6 +99,29 @@ class Driver:
         self.last_steer = 0.0
         self.pit_compound = None
         self.calls = 0
+        self._reset_gain()
+
+    def _adapt_gain(self, observation: Observation) -> float:
+        """Live speed gain: creep up while strike-free, back off on every new track-limit strike."""
+        cfg = self.config
+        base = cfg["speed_gain"]
+        if not cfg["adaptive_gain"]:
+            return base
+        try:
+            strikes = int(getattr(observation.car_state, "track_limit_strikes", self._strikes) or 0)
+            self._clean_m += max(0.0, float(observation.speed_mps)) * 0.05
+        except (TypeError, ValueError):
+            return self.gain  # unreadable fields: keep the current gain
+        if strikes > self._strikes:
+            self.gain = max(cfg["gain_floor"], self.gain - cfg["gain_drop"] * (strikes - self._strikes))
+            self._clean_m = 0.0
+        self._strikes = strikes
+        step_m = cfg["gain_raise_m"] or self.track_length_m
+        if self._clean_m >= step_m:
+            self._clean_m = 0.0
+            if strikes < cfg["gain_freeze_strikes"]:
+                self.gain = min(cfg["gain_max"], self.gain + cfg["gain_step"])
+        return self.gain
 
     def choose_starting_tyre(self, race_info: Mapping[str, Any]) -> str:
         self.track_length_m = float(race_info.get("track_length_m", 400.0))
@@ -126,7 +166,7 @@ class Driver:
         steer = min(max(steer, self.last_steer - cfg["steer_rate"]), self.last_steer + cfg["steer_rate"])
         steer = min(max(steer, -MAX_STEER_RAD), MAX_STEER_RAD)
         self.last_steer = steer
-        speed *= cfg["speed_gain"]
+        speed *= self._adapt_gain(observation)
         grip = getattr(observation.situation, "grip_fraction", None)
         if grip is not None:
             speed *= math.sqrt(min(1.0, max(0.4, grip)))

@@ -151,3 +151,27 @@ class DriverTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_adaptive_gain_rises_clean_and_backs_off_on_strikes():
+    from types import SimpleNamespace
+
+    from inertia.driver import Driver
+
+    d = Driver()
+    d.config.update(adaptive_gain=1.0, speed_gain=0.95, gain_raise_m=10.0)
+    d._reset_gain()
+
+    def obs(strikes):
+        return SimpleNamespace(car_state=SimpleNamespace(track_limit_strikes=strikes), speed_mps=5.0)
+
+    for _ in range(20):  # 20 steps * 0.25 m = 5 m... 5 m/s * 0.05 s = 0.25 m per step
+        d._adapt_gain(obs(0))
+    assert d.gain > 0.95
+    g = d.gain
+    d._adapt_gain(obs(1))
+    assert d.gain == max(0.8, g - 0.1)
+    for _ in range(200):
+        d._adapt_gain(obs(2))
+    assert d.gain <= max(0.8, g - 0.1) + 0.02 * 1  # frozen at 2 strikes (no rise after the drop)
+    d._adapt_gain(SimpleNamespace(car_state=None, speed_mps=5.0))  # missing fields: no crash
