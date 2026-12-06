@@ -41,7 +41,7 @@ uv run python -m inertia.racesim.circuits add path/to/Monza.csv
 
 It scales the survey like the organizers' own map build (positions × 0.08, widths × 0.155) and
 writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, armco) to edit.
-Without a venue entry, the pit lane runs 40 m along the right of the start line.
+Without a venue entry, the pit lane runs 40 m along the right, starting 10 m past the line (an assumption).
 
 | | Solo lap (`gp-sim lap`) | `inertia.racesim` |
 | --- | --- | --- |
@@ -54,10 +54,10 @@ Without a venue entry, the pit lane runs 40 m along the right of the start line.
 
 ## Camera
 
-Matched to the server's 3D Godot scene (GP1 replay and portal screenshots), road and kerbs
-only: dark uniform tarmac, white edge lines, red and white kerbs, speckled gravel, concrete
-and asphalt run-off from the map's runoff profiles, the pit lane, green grass, hills and a
-cloudy sky. No buildings, grandstands or barrier walls are drawn.
+The Godot onboard view matches the dataset's onboard frames: mottled mauve-grey road, a thin
+light edge band (about 4.7 cm, about (182, 161, 160) on screen), grass right behind it, a lilac pit lane and a
+plain blue sky. The map's kerbs and run-off are not drawn (`KERBS_AND_RUNOFF`; see
+docs/IDEAS.md). No buildings, grandstands or barrier walls are drawn.
 
 - `--renderer godot` renders with Godot 4 itself (`inertia/racesim/godot/`): the circuit is
   built from the public map and drawn by a render server over a local socket. Team liveries

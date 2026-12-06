@@ -73,3 +73,16 @@ containers on Modal are enough for data generation and lap tests.
 
 **Revisit if:** we train while driving (reinforcement learning or DAgger) and
 rendering becomes the bottleneck.
+
+## Kerbs and run-off in the onboard view
+
+**Idea:** draw the map's red and white kerbs, gravel and asphalt run-off in the Godot
+onboard view, as the GP1 replay and portal screenshots show
+(`KERBS_AND_RUNOFF` in `inertia/racesim/godot_camera.py`).
+
+**Why parked:** the dataset's onboard frames show only a thin light edge band with grass
+right behind it, so the onboard view matches that.
+
+**Revisit if:** race frames show kerbs or run-off, or a driver trained on the dataset look
+struggles with them in the race.
+

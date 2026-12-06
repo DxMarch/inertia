@@ -32,13 +32,16 @@ PROJECT = Path(__file__).with_name("godot")
 GRASS = (75, 101, 63)
 TARMAC = (105, 90, 93)  # the dataset's mauve-grey road
 PIT_TARMAC = (108, 100, 124)  # the dataset's lilac pit lane
-LINE = (236, 236, 234)
-LINE_WIDTH_M = 0.035
+LINE = (176, 155, 155)  # shows as the dataset's light edge band
+LINE_WIDTH_M = 0.047  # fitted to the band's width in the dataset's onboard frames
 # Noise textures server.gd multiplies into a surface: (metres per 256-texel tile, darkest shade,
 # value-noise frequency per texel). Gravel is ~2 cm stones; the road has the dataset's ~0.5 m blotches.
 GRAVEL_SPECKLE = (5.0, 0.6, 0.9)
 ROAD_MOTTLE = (12.0, 0.55, 0.12)
-SCENE_VERSION = 18  # bump when build_scene changes, to refresh cached scenes
+SCENE_VERSION = 19  # bump when build_scene changes, to refresh cached scenes
+# The dataset's onboard frames show grass right past the edge band, without the map's kerbs and
+# run-off (see docs/IDEAS.md).
+KERBS_AND_RUNOFF = False
 # Fitted to the GP1 replay's 1280x720 chase cam on the Spielberg main straight: road-edge
 # vanishing point plus the car's rear-wheel width and wheel rows (docs/RACESIM.md).
 CHASE_HFOV_DEG = 97.0  # ~65 deg vertical at 16:9
@@ -131,7 +134,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
                 LINE,
             )
             profile = runoff.profiles[runoff.edges[seg, side]]
-            for kind, band in profile.bands:
+            for kind, band in profile.bands if KERBS_AND_RUNOFF else ():
                 outer = inner + band
                 if kind in ("flat", "sawtooth"):
                     colour = KERB_RED if k % 2 == 0 else KERB_WHITE
@@ -194,7 +197,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         (cx - reach, cy + reach, -0.004),
         GRASS,
     )
-    return [ground.as_json(), tarmac.as_json(), surface.as_json(), gravel.as_json()]
+    return [mesh.as_json() for mesh in (ground, tarmac, surface, gravel) if mesh.vertices]
 
 
 def camera_pose(
