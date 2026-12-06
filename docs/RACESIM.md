@@ -8,6 +8,8 @@ uv run python -m inertia.racesim --track spa --policy . [--weights-dir <weights 
 # race copies of another driver (ours, an older checkpoint, a teacher) instead of scripted cars
 uv run python -m inertia.racesim --track spa --policy . --opponent-policy <dir> \
     [--opponent-entry-point driver:Drive] [--opponent-weights-dir <dir>]
+# solo qualifying before the race, with the race-server deadline enabled
+uv run python -m inertia.racesim --track spielberg --policy . --qualifying-laps 1 --deadline-ms 50
 ```
 
 `--policy` and `--opponent-policy` can be other checkouts of this repo, e.g. a
@@ -28,7 +30,7 @@ surfaces and track-limit test. Everything below is added on top.
 | Cars | Ours only | Ours plus noisy scripted cars or copies of any driver, drawn in the camera |
 | Radar | All slots invalid | 4 nearest cars, with the fields in [DRIVER.md](DRIVER.md) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
-| Race rules | Track limits per lap | 5 strikes (track limits and contacts) = black flag; first step over 50 ms retires the car |
+| Sporting rules | Track limits per lap | Solo qualifying grid, track-limit time penalty and GP1 black flag |
 | Racing effects | None | Slipstream, dirty air, contact damage, retired cars left on track (`--keep-retired`) |
 | Latency | None | p50, p99, max, steps over 25 ms (target) and over 50 ms (race limit) |
 
@@ -52,17 +54,47 @@ cloudy sky. No buildings, grandstands or barrier walls are drawn.
 - The default NumPy renderer approximates the same look in about 25 ms. `Look.dataset()`
   keeps the flatter look of the garage dataset's Godot frames.
 
+## Qualifying
+
+Set `--qualifying-laps N` to send each entrant out alone for N timed laps, starting
+on the centreline at the timing line. By default qualifying is off and `--grid-slot`
+sets our start position, as before. Each driver sees the qualifying phase, no
+opponents and no open pit window. The same track-limit test as in the race applies:
+a lap with any breach is invalid, including when an excursion carries across the
+line onto the next lap. An invalid lap does not prevent later valid laps.
+
+Qualifying checks a **100 ms** wall-clock deadline for each in-process driver call,
+following the qualifying budget in [DRIVER.md](DRIVER.md); a late reply ends that
+car's session locally. `--qualifying-deadline-ms 0` disables the local check.
+Entrants grid fastest best valid lap first, then cars with no valid time, using
+manual grid order to break ties. The JSON `qualifying` array shows each entrant's
+laps, validity, best time and grid position. This is a single qualifying session,
+not the portal's full Q1/Q2/Q3 elimination format.
+
 ## Race rules
 
-As reported by the organizers after GP1:
+The [participant tutorial](https://cognition-grand-prix.vercel.app/tutorial#step-format)
+says “qualifying breach invalidates lap; 3 race breaches incur a penalty.” The
+organizers' GP1 rerun report separately described a black flag after five strikes
+for track limits or collisions, including contact with a retired car. The sim
+treats these as distinct sanctions:
 
-- **Strikes:** every track-limit excursion (all four wheels past the white line), every new
-  car contact (touching the same car again within 1 s is the same incident) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the car.
+- **Time penalty:** the third track-limit excursion adds one time penalty to the
+  finish time used for classification. The tutorial does not specify the sanction
+  type or duration, so **5 seconds is a simulator assumption**, not a server rule.
+  Change it with `--track-limit-penalty-s` or set a different threshold with
+  `--track-limit-penalty-threshold` (0 disables it). Results give both raw
+  `race_time_s` and `adjusted_race_time_s`, plus `penalty_s`.
+- **Black flag:** every track-limit excursion (all four wheels past the white
+  line), every new car contact and every wall hit is a strike. Touching the same
+  car again within 1 s is the same incident. `--max-strikes` (default 5)
+  black-flags the car, regardless of any time penalty.
 - **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
   Local timing isn't the race's hardware, so it is off by default; the summary always counts
   steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
 - **Retired cars:** cleared from the track by default; `--keep-retired` leaves them parked
-  where they stopped as obstacles, as in the GP1 rerun.
+  where they stopped as obstacles, as in the GP1 rerun. Hitting one counts as a strike
+  for the active car.
 
 ## Opponents
 
