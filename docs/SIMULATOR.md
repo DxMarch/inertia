@@ -33,9 +33,9 @@ display (`apt-get install xvfb`). `GODOT_BIN` points at another Godot 4.6.3 bina
 
 ```sh
 uv run python -m inertia.sim godot-install
-uv run python -m inertia.sim lap --track spielberg --style dataset             # one lap, JSON summary
-uv run python -m inertia.sim lap --track spa --size 320x240                     # race style, the race's frame size
-uv run python -m inertia.sim race --track spielberg --laps 10 --style dataset --video race.mp4
+uv run python -m inertia.sim lap --track spielberg                             # one lap, JSON summary
+uv run python -m inertia.sim lap --track spa --size 320x240                     # the race's frame size
+uv run python -m inertia.sim race --track spielberg --laps 10 --video race.mp4
 uv run python -m inertia.sim bench --tracks all,random:0-19 --jobs 8           # one lap per circuit
 uv run python -m inertia.sim bench --tracks all,random:0-19 --teacher          # reference laps
 uv run python -m inertia.sim preview --track random:7 --out preview.png
@@ -83,23 +83,37 @@ The race server renders the onboard view with Godot 4.6.3-stable under `xvfb-run
   (OpenGL) renderer and returns RGB. On CPU (llvmpipe) a 320×240 frame takes
   about 35 ms, so a lap takes under a minute.
 - `scene.py` builds the meshes: road, painted lines and verge from the centreline
-  and per-point widths; in the `race` style also runoff bands with red-and-white
-  kerbs from the circuit's runoff map, and the start line. No barriers or
-  scenery: the driver only needs the road. Each episode's look (colours, sun, noise seed) comes
-  from the camera seed.
+  and per-point widths, flat ground, and the pit lane when there is one. Each
+  episode's look (colours, sun, noise seed) comes from the camera seed.
 - `camera.py` mirrors the private API: `open_camera(centerline_widths, config)`
   with `render(x, y, yaw)`, and `GodotRaceCamera(track, config, colors,
   pit_lane, car_dimensions=...)` with `render(snapshot, idx)`, which draws the
   other cars as small open-wheel models.
 
-`GODOT_BIN` overrides the installed binary, as in the private simulator. The
-Godot tests skip when Godot or `xvfb-run` is missing; CI installs both.
+`GODOT_BIN` overrides the installed binary, as in the private simulator. On
+Linux the Godot tests skip when Godot or `xvfb-run` is missing; CI installs both.
 
-**Styles.** `dataset` matches the garage dataset's Godot frames: the private
-time-trial camera only receives the centreline and widths, and its frames show
-no kerbs, runoff or scenery. `race` adds the road features the race-1 server shows
-(kerbs in corners, runoff) but leaves out its scenery (trees, stands, fences). Which of the two the time-trial camera now
-uses is unknown.
+**One look, from the dataset.** We draw what the dataset's Godot frames show,
+the organizers' race camera (`*_race_godot`, four-car races) included: road,
+edge lines, verge and ground. No kerbs, runoff surfaces, start line or scenery.
+We placed those frames on the lap by matching their `curvature_per_m` to the
+circuit's (speed × 8 ticks × 0.05 s per frame; correlation 0.94 at Zandvoort,
+0.6–0.8 elsewhere) and rendered ours at the same stations:
+
+- No red kerb pixels on any circuit, and no runoff colours.
+- Wide cream bands are the 0.055 m edge line seen close up. They don't follow
+  the runoff map's kerbs: Silverstone is 90% kerbed in the map and never shows one.
+- A flat, untextured light-grey quad with straight edges sometimes covers part
+  of the road (1–2% of frames, on straights with no paved runoff in the map). It
+  looks like stray pit or paddock geometry; we don't draw it.
+- No start line on the road ahead at the start, and no pit lane beside the
+  start straight. Ours draws the pit lane only when a race passes one in; its
+  geometry is our guess.
+
+The round-1 replay's chase and trackside cameras do show red-and-white kerbs
+(about 7× the edge line's width, blocks longer than wide, outside the line),
+stands and fences. That is the broadcast view, not the onboard camera the
+dataset records.
 
 **Calibration.** The dataset's perturbed samples (episodes −1 to −3 of every
 `map_reference` shard) can be replayed exactly: the same seeded draws reproduce
@@ -127,12 +141,11 @@ poses with the episode's measured colours:
   sun's exact size, the dark grass patches near the camera at Zandvoort, and the
   car model's details.
 
-`cv_planner` laps Spielberg in 61.9 s on the Godot camera (`dataset` style,
-320×240), against 77.1 s on the CPU camera: the Godot look is easier for it.
-On the `race` style it fails: 0.74 m/s on average and a cutoff halfway round, with
-one track-limit strike. Kerbs and paved runoff break its grey-pixel road test, as
-on the CPU camera. If the race server's onboard view looks like the `race` style,
-this is our biggest risk.
+`cv_planner` laps Spielberg in 61.9 s on the Godot camera (320×240), against
+77.1 s on the CPU camera: the Godot look is easier for it. With kerbs and runoff
+drawn (our earlier `race` style) it failed: 0.74 m/s on average and a cutoff
+halfway round. If portal practice shows kerbs on the onboard view after all,
+that is our biggest risk.
 
 ## Race
 
@@ -221,7 +234,7 @@ Generating a circuit takes about 0.1 s; painting its texture about 1.5 s.
 
 ## Next steps
 
-- Compare the Godot `race` style with portal practice frames, and tune it.
+- Compare the Godot camera with portal practice frames: kerbs there would mean the onboard view changed since the dataset.
 - Practice and qualifying scoring (two timed laps, 130 s cutoff).
 - Check the pit lane, stop time and damage against portal practice telemetry.
 - Train on `record` output from random circuits and palettes, alongside the

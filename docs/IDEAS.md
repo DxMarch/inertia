@@ -27,7 +27,7 @@ baseline works.
 `record` and `run_lap` take `--camera godot`, so DAgger-style data with our own
 model driving is possible on the Godot view.
 
-**Still open:** check the `race` style against portal practice, and train on
+**Still open:** check the Godot camera against portal practice, and train on
 both renderers with colour, brightness and blur augmentation.
 
 ## Our own simulator

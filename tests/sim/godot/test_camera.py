@@ -26,7 +26,6 @@ class GodotCameraTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.circuit = circuits.load("zandvoort")
-        cls.runoff = circuits.to_assets(cls.circuit).runoff
         cls.geometry = TrackGeometry(*cls.circuit.centerline.T)
 
     def test_time_trial_frames_are_deterministic_in_the_camera_seed(self):
@@ -43,7 +42,7 @@ class GodotCameraTest(unittest.TestCase):
 
     def test_road_fills_the_bottom_centre_and_sky_the_top(self):
         spec = CameraSpec(supersample=1)
-        with GodotCamera(self.circuit.centerline, camera_seed=1, style="dataset", spec=spec) as camera:
+        with GodotCamera(self.circuit.centerline, camera_seed=1, spec=spec) as camera:
             frame = camera.render(*self.geometry.point_at(30.0)).astype(int)
         look = camera.look
         np.testing.assert_allclose(frame[230, 150:170].mean(0), look.tarmac, atol=20)
@@ -54,7 +53,7 @@ class GodotCameraTest(unittest.TestCase):
         x1, y1, yaw1 = self.geometry.point_at(31.0)
         snapshot = SimpleNamespace(x=np.array([x0, x1]), y=np.array([y0, y1]), yaw=np.array([yaw0, yaw1]))
         config = SimpleNamespace(camera_width=320, camera_height=240, seed=2, include_opponents_in_camera=True)
-        camera = GodotRaceCamera(self.circuit.centerline, config, [(220, 45, 45), (40, 120, 230)], runoff=self.runoff)
+        camera = GodotRaceCamera(self.circuit.centerline, config, [(220, 45, 45), (40, 120, 230)])
         try:
             behind = camera.render(snapshot, 0)
             alone = camera.camera.render(x0, y0, yaw0)

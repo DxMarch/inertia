@@ -16,7 +16,7 @@ This project uses [uv](https://docs.astral.sh/uv/). From the repository root:
 uv sync                    # Python 3.12, numpy, plus ruff, mypy and Modal (dev group)
 uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
 uv run python -m inertia.sim godot-install
-uv run python -m inertia.sim lap --track spielberg --style dataset
+uv run python -m inertia.sim lap --track spielberg
 ```
 
 The last two commands install Godot once and drive one solo lap of our
@@ -86,8 +86,8 @@ also provides as `simulation.grand_prix.*`. We don't use its `gp-sim lap`
 command. Its CPU camera, which looks nothing like the race, survives only as our
 `--camera cpu` option for fast bulk data and unit tests.
 
-Local results are not competition results: no opponents yet, and the pit lane,
-damage and the `race` style's scenery are our guesses. Portal practice is still
+Local results are not competition results: no opponents yet, and the pit lane
+and damage are our guesses. Portal practice is still
 the official check before each lock.
 
 The organizers' full simulator stays private because it holds the hidden tracks. Never add a folder named

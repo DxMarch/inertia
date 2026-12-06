@@ -235,8 +235,6 @@ func _add_surface(spec: Dictionary, payload: PackedByteArray, offset: int) -> in
 	var material := ShaderMaterial.new()
 	material.shader = SURFACE_SHADER
 	material.set_shader_parameter("albedo", _srgb(spec["colour"]))
-	material.set_shader_parameter("stripe_albedo", _srgb(spec.get("stripe_colour", spec["colour"])))
-	material.set_shader_parameter("stripe_m", float(spec.get("stripe_m", 0.0)))
 	material.render_priority = int(spec.get("priority", 0))
 	if spec.has("noise"):
 		material.set_shader_parameter("noise", _noise_texture(spec["noise"]))

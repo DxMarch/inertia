@@ -67,7 +67,6 @@ class RaceConfig:
     laps: int = 10
     seed: int = 0
     camera: str = "godot"  # godot or cpu
-    style: str = "race"
     camera_width: int = 320
     camera_height: int = 240
     max_duration_s: float | None = None  # None: 240 s per lap
@@ -94,8 +93,6 @@ class _Camera:
             self.godot = GodotCamera(
                 circuit.centerline,
                 camera_seed=config.seed,
-                style=config.style,
-                runoff=assets.runoff,
                 spec=CameraSpec(width=config.camera_width, height=config.camera_height),
                 pit_lane=lane,
             )
@@ -360,7 +357,6 @@ def run_race(
     summary: dict[str, Any] = {
         "track": circuit.name,
         "camera": config.camera,
-        "style": config.style if config.camera == "godot" else None,
         "status": "classified" if status == "finished" else status,
         "reason": reason,
         "laps": laps,

@@ -33,7 +33,6 @@ class LapConfig:
     track: str = "spielberg"  # bundled name or random:<seed>
     palette: str = "local"  # see render.PALETTES, or random; CPU camera only
     camera: str = "godot"  # godot (the race server's, inertia.sim.godot) or cpu (fast fallback, render.py)
-    style: str = "race"  # Godot only: race (kerbs, runoff) or dataset (the garage dataset's look)
     width: int = 160
     height: int = 120
     seed: int = 0
@@ -69,8 +68,6 @@ def run_lap(policy: Policy | None, config: LapConfig) -> LapResult:
         camera = GodotCamera(
             circuit.centerline,
             camera_seed=config.seed,
-            style=config.style,
-            runoff=assets.runoff,
             spec=CameraSpec(width=config.width, height=config.height),
         )
     elif config.camera == "cpu":
@@ -188,7 +185,7 @@ def run_lap(policy: Policy | None, config: LapConfig) -> LapResult:
 
     summary: dict[str, Any] = {
         "track": circuit.name,
-        **({"camera": "godot", "style": config.style} if config.camera == "godot" else {"palette": look.name}),
+        **({"camera": "godot"} if config.camera == "godot" else {"palette": look.name}),
         "size": f"{config.width}x{config.height}",
         "seed": config.seed,
         "valid": reason == "completed",

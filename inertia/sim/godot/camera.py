@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from simulation.grand_prix.runoff import RunoffMap
 
 from inertia.sim.godot import binary, scene
 
@@ -67,8 +66,6 @@ class GodotCamera:
         centerline: np.ndarray,
         *,
         camera_seed: int = 0,
-        style: str = "race",
-        runoff: RunoffMap | None = None,
         spec: CameraSpec = CameraSpec(),
         look: scene.Look | None = None,
         colors: Sequence[RGB] = (),
@@ -80,7 +77,7 @@ class GodotCamera:
         self.spec = spec
         self.look = look if look is not None else scene.look_from_seed(camera_seed)
         self.colors = list(colors)
-        built = scene.build(centerline, self.look, style, runoff, pit_lane=pit_lane)
+        built = scene.build(centerline, self.look, pit_lane=pit_lane)
         self._process: subprocess.Popen[bytes] | None = None
         self._socket: socket.socket | None = None
         self._start(Path(godot) if godot else binary.find(), timeout_s)
@@ -230,17 +227,13 @@ def _spec(config: Any) -> CameraSpec:
 
 
 @contextmanager
-def open_camera(centerline_widths: np.ndarray, config: Any, *, style: str = "dataset") -> Iterator[GodotCamera]:
+def open_camera(centerline_widths: np.ndarray, config: Any) -> Iterator[GodotCamera]:
     """Time-trial camera, as `simulation.grand_prix.time_trial.open_camera` in the private simulator.
 
     `config` needs `camera_seed`, and may set `image_width`, `image_height` and
-    `camera_supersample` (like `TimeTrialConfig`). The private camera only gets
-    the centreline, so the default style draws no runoff; pass `style="race"`
-    and a `runoff` map via `GodotCamera` for the race server's look.
+    `camera_supersample` (like `TimeTrialConfig`).
     """
-    camera = GodotCamera(
-        centerline_widths, camera_seed=int(getattr(config, "camera_seed", 0)), style=style, spec=_spec(config)
-    )
+    camera = GodotCamera(centerline_widths, camera_seed=int(getattr(config, "camera_seed", 0)), spec=_spec(config))
     try:
         yield camera
     finally:
@@ -251,8 +244,7 @@ class GodotRaceCamera:
     """Race camera, as `simulation.grand_prix.godot_camera.GodotRaceCamera`.
 
     `track` is the circuit's centreline array (N×4) or anything with `xs`, `ys`,
-    `w_right`, `w_left` (`TrackGeometry`); `runoff` adds runoff surfaces and
-    kerbs. `render(snapshot, idx)` draws car `idx`'s view with every other car;
+    `w_right`, `w_left` (`TrackGeometry`). `render(snapshot, idx)` draws car `idx`'s view with every other car;
     `snapshot` has `x`, `y` and `yaw` arrays.
     """
 
@@ -263,9 +255,6 @@ class GodotRaceCamera:
         colors: Sequence[RGB],
         pit_lane: Any = None,
         car_dimensions: Any = None,
-        *,
-        runoff: RunoffMap | None = None,
-        style: str | None = None,
     ) -> None:
         centerline = (
             track
@@ -281,8 +270,6 @@ class GodotRaceCamera:
         self.camera = GodotCamera(
             centerline,
             camera_seed=int(getattr(config, "camera_seed", getattr(config, "seed", 0))),
-            style=style or ("race" if runoff is not None else "dataset"),
-            runoff=runoff,
             spec=CameraSpec(
                 width=int(getattr(config, "camera_width", 320)),
                 height=int(getattr(config, "camera_height", 240)),

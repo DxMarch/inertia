@@ -1,7 +1,7 @@
 """Command line for our simulator (docs/SIMULATOR.md).
 
 uv run python -m inertia.sim godot-install
-uv run python -m inertia.sim lap --track spielberg --style dataset
+uv run python -m inertia.sim lap --track spielberg
 uv run python -m inertia.sim race --track spielberg --laps 4 --video race.mp4
 uv run python -m inertia.sim bench --tracks spielberg,spa,random:0-9 --jobs 8
 uv run python -m inertia.sim preview --track random:7 --out preview.png
@@ -69,7 +69,6 @@ def _config(options: argparse.Namespace, track: str) -> LapConfig:
         track=track,
         palette=options.palette,
         camera=options.camera,
-        style=options.style,
         width=width,
         height=height,
         seed=options.seed,
@@ -116,9 +115,7 @@ def cmd_preview(options: argparse.Namespace) -> int:
         from inertia.sim.godot.camera import CameraSpec, GodotCamera
 
         spec = CameraSpec(width=width, height=height)
-        with GodotCamera(
-            circuit.centerline, camera_seed=options.seed, style=options.style, runoff=assets.runoff, spec=spec
-        ) as godot:
+        with GodotCamera(circuit.centerline, camera_seed=options.seed, spec=spec) as godot:
             views = np.hstack(list(godot.render_many([(*geometry.point_at(float(s)), []) for s in stations])))
     else:
         views = np.hstack([camera.render(*geometry.point_at(float(s))) for s in stations])
@@ -180,7 +177,6 @@ def cmd_race(options: argparse.Namespace) -> int:
         laps=options.laps,
         seed=options.seed,
         camera=options.camera,
-        style=options.style,
         camera_width=width,
         camera_height=height,
         mechanics=mechanics,
@@ -228,7 +224,6 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument(
             "--camera", choices=("godot", "cpu"), default="godot", help="cpu: fast fallback (docs/SIMULATOR.md)"
         )
-        sub.add_argument("--style", choices=("race", "dataset"), default="race", help="Godot look (docs/SIMULATOR.md)")
 
     def driving(sub: argparse.ArgumentParser) -> None:
         common(sub)

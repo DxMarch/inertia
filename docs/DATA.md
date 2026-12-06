@@ -7,12 +7,13 @@ Add new findings here, with how they were measured.
 
 | Camera | Where | Size | Look |
 | --- | --- | --- | --- |
-| Godot | Competition (portal, qualifying, race), most of the dataset, and our simulator | 320×240 | Soft blotchy textures, thin cream edge lines; no kerbs in the dataset, kerbs on the race server |
+| Godot | Competition (portal, qualifying, race), most of the dataset, and our simulator | 320×240 | Soft blotchy textures, thin cream edge lines; no kerbs (the round-1 broadcast cameras show some) |
 | CPU renderer | The public simulator, our `--camera cpu`, and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
 
-- **The race server's build differs from the dataset's:** round 1 showed
-  red-and-white kerbs in corners and scenery (trees, stands, fences) that the
-  dataset's frames don't have.
+- **The broadcast view differs from the onboard one:** the round-1 replay's
+  chase and trackside cameras show red-and-white kerbs and scenery (trees,
+  stands, fences). The dataset's onboard frames, its four-car `race_godot`
+  races included, show none ([SIMULATOR.md](SIMULATOR.md#godot-camera)).
 - **Same geometry, different style.** Both cameras use a 100° horizontal field
   of view, 0.20 m height and 8° downward pitch (`simulation/grand_prix/pov.py`,
   and `inertia/perception/cv_planner.py`). The horizon sits at 40–42% of the image
@@ -85,9 +86,8 @@ surface covers over 5% of the image in 5.3% of Spa frames and 1.2–2.1% elsewhe
   takes it for road. This is the case that broke `cv_planner` with painted runoff
   locally ([SIMULATOR.md](SIMULATOR.md#findings)).
 - Some looks have a dark band just outside the edge line.
-- **No kerbs** in the dataset's frames. The race server's camera does draw
-  red-and-white kerbs in corners (seen in round 1), and trees, stands and fences,
-  so the server's Godot build differs from the dataset's.
+- **No kerbs** in the dataset's frames, `race_godot` included. Only the round-1
+  replay's broadcast cameras show kerbs, trees, stands and fences.
 
 ## `cv_planner` on Zandvoort
 
