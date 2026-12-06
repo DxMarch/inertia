@@ -163,6 +163,49 @@ def cmd_record(options: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_race(options: argparse.Namespace) -> int:
+    from inertia.sim.grand_prix import MechanicsConfig, RaceConfig, run_race
+
+    act = load_policy(options.policy, options.entry_point, options.weights_dir)
+    driver = getattr(act, "__self__", None)
+    width, height = (int(v) for v in options.size.split("x"))
+    end = options.pit_window_end or max(options.pit_window_start, options.laps - 1)
+    mechanics = MechanicsConfig(pit_window_start_lap=options.pit_window_start, pit_window_end_lap=end)
+    if options.wear_per_m is not None:
+        mechanics = replace(mechanics, tyre_wear_per_m=options.wear_per_m)
+    config = RaceConfig(
+        track=options.track,
+        laps=options.laps,
+        seed=options.seed,
+        camera=options.camera,
+        style=options.style,
+        camera_width=width,
+        camera_height=height,
+        mechanics=mechanics,
+    )
+    video = None
+    on_tick = None
+    if options.video:
+        from simulation.grand_prix.race import TrackGeometry
+
+        from inertia.sim.pit import PitLane
+        from inertia.sim.video import RaceVideo
+
+        circuit = circuits.load(options.track)
+        lane = PitLane.build(TrackGeometry(*circuit.centerline.T), mechanics.pit_entry_s_m)
+        video = RaceVideo(options.video, circuit.centerline, lane, (width, height))
+        on_tick = video.add
+    try:
+        result = run_race(act, config, starting_tyre=getattr(driver, "choose_starting_tyre", None), on_tick=on_tick)
+    finally:
+        if video is not None:
+            video.close()
+    summary = dict(result.summary)
+    summary.pop("mechanics")
+    print(json.dumps(summary))
+    return 0 if summary["status"] == "classified" else 1
+
+
 def cmd_godot_install(options: argparse.Namespace) -> int:
     from inertia.sim.godot import binary
 
@@ -215,6 +258,16 @@ def main(argv: list[str] | None = None) -> int:
     record.add_argument("--steer-noise", type=float, default=0.03, help="rad of noise on executed steering")
     driving(record)
     record.set_defaults(run=cmd_record)
+
+    race = commands.add_parser("race", help="a solo race with tyres, pit stops and damage, JSON summary")
+    race.add_argument("--track", default="spielberg", help="bundled name or random:<seed>")
+    race.add_argument("--laps", type=int, default=10)
+    race.add_argument("--pit-window-start", type=int, default=2)
+    race.add_argument("--pit-window-end", type=int, help="default: the last lap but one")
+    race.add_argument("--wear-per-m", type=float, help="tyre wear per metre (default 0.00022)")
+    race.add_argument("--video", type=Path, help="write an MP4 of the onboard view and race data")
+    driving(race)
+    race.set_defaults(run=cmd_race, camera="godot")
 
     install = commands.add_parser("godot-install", help="download and verify Godot for --camera godot")
     install.set_defaults(run=cmd_godot_install)

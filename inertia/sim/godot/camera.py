@@ -74,11 +74,12 @@ class GodotCamera:
         car_model: CarModel = CarModel(),
         godot: str | Path | None = None,
         timeout_s: float = 60.0,
+        pit_lane: Any = None,
     ) -> None:
         self.spec = spec
         self.look = look if look is not None else scene.look_from_seed(camera_seed)
         self.colors = list(colors)
-        built = scene.build(centerline, self.look, style, runoff, scenery_seed=camera_seed)
+        built = scene.build(centerline, self.look, style, runoff, scenery_seed=camera_seed, pit_lane=pit_lane)
         self._process: subprocess.Popen[bytes] | None = None
         self._socket: socket.socket | None = None
         self._start(Path(godot) if godot else binary.find(), timeout_s)
@@ -277,7 +278,6 @@ class GodotRaceCamera:
             length = getattr(car_dimensions, "length", None) or getattr(car_dimensions, "length_m", None)
             width = getattr(car_dimensions, "width", None) or getattr(car_dimensions, "width_m", None)
             model = CarModel(length_m=float(length or model.length_m), width_m=float(width or model.width_m))
-        self.pit_lane = pit_lane  # not drawn yet
         self.camera = GodotCamera(
             centerline,
             camera_seed=int(getattr(config, "camera_seed", getattr(config, "seed", 0))),
@@ -289,6 +289,7 @@ class GodotRaceCamera:
             ),
             colors=colors,
             car_model=model,
+            pit_lane=pit_lane if hasattr(pit_lane, "edges") else None,
         )
 
     def render(self, snapshot: Any, idx: int) -> np.ndarray:

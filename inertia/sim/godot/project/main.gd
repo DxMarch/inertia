@@ -319,6 +319,13 @@ func _prop_parts(spec: Dictionary) -> Array:
 			var roof := BoxMesh.new()
 			roof.size = Vector3(1.7, 0.03, 0.7)
 			return [[seats, Vector3(0, 0.225, 0), a], [roof, Vector3(0, 0.62, 0.05), b]]
+		"garage":
+			# A pit garage along the lane: a block with a dark open door on each long side.
+			var block := BoxMesh.new()
+			block.size = Vector3(1.05, 0.42, 0.8)
+			var door := BoxMesh.new()
+			door.size = Vector3(0.85, 0.3, 0.81)
+			return [[block, Vector3(0, 0.21, 0), a], [door, Vector3(0, 0.15, 0), b]]
 		"fence":
 			var mesh := BoxMesh.new()
 			mesh.size = Vector3(1.0, 0.3, 0.01)

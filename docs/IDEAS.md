@@ -37,8 +37,9 @@ one: pits, tyre wear and opponents for strategy tuning, a Godot-like camera, and
 randomised tracks to practise for the hidden circuits.
 
 **Started:** `inertia/sim/` adds randomised tracks, palettes and a map-aware
-teacher on top of the public simulator ([SIMULATOR.md](SIMULATOR.md)). Pits,
-tyres and opponents are still missing.
+teacher on top of the public simulator ([SIMULATOR.md](SIMULATOR.md)), the
+race server's Godot camera, and a solo race with tyres, a pit lane and damage.
+Opponents, contact and slipstream are a separate feature.
 
 **Why the rest is parked:** the public simulator covers solo laps, and a baseline driver
 comes first.

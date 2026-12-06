@@ -11,6 +11,8 @@ tooling: race-time code must never import it.
 | `expert.py` | A map-aware teacher: pure pursuit plus a curvature speed profile. Labels data and gives a reference lap time |
 | `lap.py` | `run_lap` with circuits, palettes or the Godot camera, 320×240 frames, start offsets, driver latency, traces and teacher labels |
 | `godot/` | A recreation of the race server's Godot 4.6.3 onboard camera, below |
+| `grand_prix.py`, `tyres.py`, `pit.py` | A solo race with tyres, a physical pit lane and damage, below |
+| `video.py` | An MP4 of a race: the onboard view beside a map, timing, tyres, damage and pit status |
 | `__main__.py` | The `python -m inertia.sim` command line, below |
 
 ## Commands
@@ -23,6 +25,7 @@ uv run python -m inertia.sim preview --track random:7 --palette random --out pre
 uv run python -m inertia.sim record --tracks random:0-49 --palette random --out data/sim/
 uv run python -m inertia.sim godot-install                                    # once, for --camera godot
 uv run python -m inertia.sim lap --track spa --camera godot --style race --size 320x240
+uv run python -m inertia.sim race --track spielberg --laps 10 --style dataset --size 320x240 --video race.mp4
 ```
 
 `lap` and `bench` load a policy like `gp-sim lap` (`--policy`, `--entry-point`,
@@ -114,6 +117,40 @@ one track-limit strike. Kerbs and paved runoff break its grey-pixel road test, a
 on the CPU renderer. If the race server's onboard view looks like the `race` style,
 this is our biggest risk.
 
+## Race
+
+`race` runs `driver.py` through a solo race with the race server's mechanics, as
+far as the public repos show them. Every control tick the driver gets an
+`Observation` with phase `race`, `tyre_wear`, `situation` (`RaceSituation`:
+lap, pit window and status, compound, compounds used, grip) and `car_state`
+(damage, wear, compound, track-limit strikes), and returns `Action(steering_rad,
+target_speed_mps, pit_request, pit_compound)`. Before the start it calls
+`choose_starting_tyre(race_info)` if the driver has it. The race ends on our own
+lap count; the gym's "done" after two of its own laps is ignored.
+
+- **Tyres** (`tyres.py`): the template's compound specs (soft 1.08 → 0.56 grip,
+  wear ×1.55; medium 1.00 → 0.65; hard 0.94 → 0.74, ×0.62; extra drop past a
+  cliff). Wear per metre is `tyre_wear_per_m` (0.00022, the template's estimate
+  for races of eight laps or more), raised by up to `tyre_wear_lateral_weight`
+  under 4 m/s² lateral load. Grip scales the physics friction, multiplied by the
+  runoff surface's grip.
+- **Pit lane** (`pit.py`): beside the start/finish straight on the driver's
+  right, behind a pit wall, from 18 m before the line to 16 m after. A
+  `pit_request` queues a stop; the next forward pass of the entry with the
+  window open takes the car in. The simulator then drives it at 2 m/s, stops
+  it at its box for 2.5 s, fits the requested compound (or a different one)
+  and hands back control once it has rejoined. As in the private simulator's
+  runoff hook, the car's occupancy map includes the lane only while it is in
+  it. A stop costs about 13 s at Spielberg (laps of about 77 s).
+- **Damage:** a barrier hit adds `BARRIER_DAMAGE_PCT` × (impact speed / 8 m/s)² + 5%;
+  marshals put the car back on the centreline after 3 s. Damage cuts top speed
+  by up to half, and full damage retires the car.
+- **Rules:** with `mandatory_pit`, a car that finishes without a stop or on one
+  compound is disqualified.
+- **Guessed, not public:** the pit lane's geometry, speed limit and stop time,
+  the damage formula and recovery, and track degradation (1.0 everywhere).
+  Opponents, contact and slipstream are a separate feature.
+
 ## Procedural circuits
 
 `random:<seed>` builds a circuit corner by corner: 10–21 corners of 30–170°,
@@ -168,9 +205,8 @@ Generating a circuit takes about 0.1 s; painting its texture about 1.5 s.
 ## Next steps
 
 - Compare the Godot `race` style with portal practice frames, and tune it.
-- Recreate the rest of the race server: practice and qualifying scoring
-  (two timed laps, 130 s cutoff), and the race mechanics (pit lane, tyres,
-  slipstream, damage).
+- Practice and qualifying scoring (two timed laps, 130 s cutoff).
+- Check the pit lane, stop time and damage against portal practice telemetry.
 - Train on `record` output from random circuits and palettes, alongside the
   Godot dataset, and evaluate on unseen seeds (a stand-in for hidden circuits).
 - DAgger: let our model drive (`run_lap` with a policy and `record=True`); the

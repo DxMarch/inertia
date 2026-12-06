@@ -264,8 +264,10 @@ def build(
     style: str = "race",
     runoff: RunoffMap | None = None,
     scenery_seed: int = 0,
+    pit_lane: Any = None,
 ) -> Scene:
-    """Meshes and props for a circuit. `race` style needs the circuit's `RunoffMap`."""
+    """Meshes and props for a circuit. `race` style needs the circuit's `RunoffMap`;
+    `pit_lane` (an `inertia.sim.pit.PitLane`) adds the lane, pit wall and garages."""
     if style not in STYLES:
         raise ValueError(f"style must be one of {', '.join(STYLES)}")
     if style == "race" and runoff is None:
@@ -296,6 +298,9 @@ def build(
     lines = [strip(points, normal, -right, -(right - paint), ROAD_Y), strip(points, normal, left - paint, left, ROAD_Y)]
     scene.surfaces.append(Surface("line", *_join(lines), look.line))
 
+    if pit_lane is not None:
+        _add_pit(scene, pit_lane, look)
+
     if style == "dataset":
         verges = [
             strip(points, normal, -(right + look.verge_m), -right, RUNOFF_Y),
@@ -306,8 +311,83 @@ def build(
 
     assert runoff is not None
     _add_runoff(scene, points, normal, right, left, runoff, look, noise)
-    scene.props.extend(scenery(points, normal, right, left, runoff, np.random.default_rng([scenery_seed, 0x5CE7E])))
+    # Start/finish line across the track at the first centreline point.
+    tangent = (points[1] - points[0]) / np.linalg.norm(points[1] - points[0])
+    r0, l0 = points[0] - normal[0] * right[0], points[0] + normal[0] * left[0]
+    quad = np.array([r0, l0, l0 + tangent * 0.06, r0, l0 + tangent * 0.06, r0 + tangent * 0.06])
+    scene.surfaces.append(
+        Surface(
+            "start", _to_godot(quad, ROAD_Y + 0.0005).astype(np.float32), np.zeros((6, 2), np.float32), (240, 240, 240)
+        )
+    )
+    props = scenery(points, normal, right, left, runoff, np.random.default_rng([scenery_seed, 0x5CE7E]))
+    if pit_lane is not None:
+        props = [
+            _away_from(p, pit_lane.points, pit_lane.width_m / 2 + (0.15 if p.kind == "fence" else 1.2)) for p in props
+        ]
+        props.append(_garages(pit_lane))
+    scene.props.extend(p for p in props if len(p.instances))
     return scene
+
+
+def _open_strip(a: np.ndarray, b: np.ndarray, height: float) -> tuple[np.ndarray, np.ndarray]:
+    """Quads between two open polylines of equal length."""
+    quads = np.stack((a[:-1], b[:-1], b[1:], a[:-1], b[1:], a[1:]), axis=1).reshape(-1, 2)
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(a, axis=0), axis=1))]
+    u = np.stack((along[:-1], along[:-1], along[1:], along[:-1], along[1:], along[1:]), axis=1).reshape(-1)
+    v = np.tile([0.0, 1.0, 1.0, 0.0, 1.0, 0.0], len(a) - 1)
+    return _to_godot(quads, height).astype(np.float32), np.column_stack((u, v)).astype(np.float32)
+
+
+def _add_pit(scene: Scene, lane: Any, look: Look) -> None:
+    """Lane tarmac with white edge lines, and a pit wall where the lane runs beside the track."""
+    left, right = lane.edges()
+    tangent = np.gradient(lane.points, axis=0)
+    normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    line = 0.03
+    scene.surfaces.append(
+        Surface(
+            "pit-lane", *_open_strip(left - normal * line, right + normal * line, ROAD_Y), _scale(look.tarmac, 0.95)
+        )
+    )
+    lines = [_open_strip(left, left - normal * line, ROAD_Y), _open_strip(right + normal * line, right, ROAD_Y)]
+    scene.surfaces.append(Surface("pit-line", *_join(lines), (235, 235, 235)))
+    # The wall stands between the track and the lane, on the lane's track side.
+    side = float(np.sign(np.median(lane.lateral)))
+    full = np.abs(lane.lateral) >= np.abs(lane.lateral).max() - 0.02
+    track_side = left if side < 0 else right
+    outward = normal if side < 0 else -normal
+    wall = track_side + outward * 0.15
+    ends = np.nonzero(full)[0]
+    wall = wall[ends[0] : ends[-1] + 1]
+    bottom, top = _to_godot(wall, 0.0), _to_godot(wall, 0.12)
+    quads = np.stack((bottom[:-1], top[:-1], top[1:], bottom[:-1], top[1:], bottom[1:]), axis=1).reshape(-1, 3)
+    uv = np.zeros((len(quads), 2), np.float32)
+    scene.surfaces.append(Surface("pit-wall", quads.astype(np.float32), uv, (205, 205, 200)))
+
+
+def _away_from(props: "Props", points: np.ndarray, distance: float) -> "Props":
+    if not len(props.instances):
+        return props
+    d = np.linalg.norm(props.instances[:, None, :2] - points[None, :, :], axis=2).min(axis=1)
+    return Props(props.kind, props.instances[d > distance], props.colour, props.colour_b)
+
+
+def _garages(lane: Any) -> "Props":
+    """A row of garages beside the lane's straight part, facing it."""
+    left, right = lane.edges()
+    side = float(np.sign(np.median(lane.lateral)))
+    outer = right if side < 0 else left
+    tangent = np.gradient(lane.points, axis=0)
+    normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    full = np.nonzero(np.abs(lane.lateral) >= np.abs(lane.lateral).max() - 0.02)[0]
+    index = full[:: max(1, int(round(1.1 / 0.1)))]
+    xy = outer[index] + (normal[index] * side * 0.65)
+    yaw = np.arctan2(tangent[index, 1], tangent[index, 0])
+    instances = np.column_stack((xy, yaw, np.full(len(xy), 1.0))).astype(np.float32)
+    return Props("garage", instances, (225, 225, 228), (40, 42, 48))
 
 
 def _ground_noise(look: Look) -> dict[str, Any]:
