@@ -140,14 +140,13 @@ sim applies the GP2 rerun's race rules as follows:
 
 ## Opponents
 
-Scripted cars follow the centreline at a random lateral offset with their own top speed
-(`--opponent-speeds`, default 4.6, 4.8 and 5.0 m/s) and a grip-limited speed profile, and
-pit once near their compound's wear cliff, onto a compound from the tyre model. Noise makes
-them imperfect: steering jitter, a slowly wandering line, ±3% pace from lap to lap and about
-one mistake every three laps (a lock-up or running wide); `--no-opponent-noise` turns it off.
-They brake to keep 0.35 s (plus 0.25 m) behind a car directly ahead, and never pass.
+Scripted cars are F1-game-style bots: one skill level with a per-car spread, a
+minimum-curvature racing line, passing, defending, avoiding other cars and recovery, and a pit
+stop near their compound's wear cliff onto a compound from the tyre model. Noise makes them
+imperfect (steering jitter, a wandering line, lap-to-lap pace and occasional mistakes);
+`--no-opponent-noise` turns it off. See docs/RACE_BOTS.md.
 With `--opponent-policy` every opponent is a separate instance of that driver, with its own
-camera and observations. `--difficulty` sets the bots' skill (docs/RACE_BOTS.md).
+camera and observations.
 
 ## Approximations
 
@@ -181,10 +180,9 @@ against practice telemetry:
   actions are ignored. The lane is on the right, as at Silverstone and Spa, along the end of a
   straight, and is drawn in lilac. A lane that would end in a bend too tight to run inside starts
   earlier (only possible at unmeasured circuits).
-- Contact between cars is an impact between equal-mass bodies: overlapping cars are pushed
-  apart, the closing speed is exchanged with a restitution of 0.2 (sideways motion is
-  scrubbed), and each impact faster than 0.5 m/s (not a car leaning on another) adds 4% damage
-  per m/s of closing speed to both cars, so a 5 m/s hit matches a wall hit's 20%. The
-  organizers' damage model is unknown.
+- Contact between cars matches the server's GP4 race telemetry: cars keep their speed and
+  heading and pass through each other, and each incident (the moment two cars start to overlap)
+  adds 0.0213% damage per m/s of closing speed to both cars (a 2.19 m/s hit added 0.046% wheel
+  damage on the server). Fault, penalties and strikes are judged per incident as before.
 - A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
   model is unknown.

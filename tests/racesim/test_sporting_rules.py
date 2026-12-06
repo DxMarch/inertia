@@ -79,6 +79,7 @@ class SportingRulesTest(unittest.TestCase):
         params = {"length": 0.58, "width": 0.31}
         length = self.track.length_m
         for now in (5.0, 11.0):
+            car.touching.clear()  # a new incident each time
             agents = [SimpleNamespace(state=np.zeros(7), params=params) for _ in range(2)]
             agents[1].state[0] = 0.3
             agents[0].state[3], agents[1].state[3] = 3.0, 2.0
@@ -135,7 +136,6 @@ class SportingRulesTest(unittest.TestCase):
         _contacts(cars, agents, config, 6.0, self.track.length_m)
 
         self.assertEqual(front.contacts[0]["reason"], "stopped_car")
-        self.assertLess(agents[middle.index].state[3], config.stall_speed_mps)
         self.assertEqual((rear.contact_strikes, rear.penalty_s), (1, 5.0))
         self.assertEqual(rear.contacts[0]["reason"], "at_fault_contact")
         self.assertEqual((middle.contact_strikes, middle.penalty_s), (0, 0.0))

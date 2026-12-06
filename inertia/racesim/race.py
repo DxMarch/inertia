@@ -10,8 +10,8 @@ What is modelled, and how closely (see docs/RACESIM.md):
     approach station; the driver steers at a 2.17 m/s cap, then the server drives the car into the
     lane, stops it 2 s for fresh tyres and merges it back.
   * Slipstream and dirty air from the time gap to the car ahead.
-  * Contact: touching cars are pushed apart, damage and speed loss scale with the impact speed,
-    and retired cars are removed from traffic.
+  * Contact: as on the server, touching cars keep their motion and pass through each other; each
+    incident adds damage scaled by the impact speed, and retired cars are removed from traffic.
   * Latency: every drive() call is timed; up to two isolated late replies are tolerated in a race.
   * Stalling: 20 s below 0.25 m/s outside server-driven pit phases retires the car.
   * Strikes: five combined track-limit and wall strikes or three at-fault contacts black-flag a car.
@@ -39,7 +39,7 @@ from simulation.grand_prix.policy import (
 from simulation.grand_prix.runoff import wheel_track_excesses
 
 from inertia.racesim.camera import CAR_COLOURS, CarPose, Look, RaceCamera
-from inertia.racesim.expert import DIFFICULTIES, Expert, Traffic, with_noise
+from inertia.racesim.expert import BOT_SKILL, Expert, Traffic, with_noise
 from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.pit import (
     APPROACH_M,
@@ -59,9 +59,9 @@ WEAR_PER_M_SHORT, WEAR_PER_M_LONG, SHORT_RACE_LAPS = 0.0005, 0.00022, 8
 WEAR_LATERAL_BASE, WEAR_LATERAL_LOAD = 1.337, 0.238
 WALL_GAP_S = 1.0
 WALL_CLEARANCE_M = 0.2  # a car that hits the wall is put back this far inside the road edge (assumption)
-RESTITUTION = 0.2  # car-to-car impacts: share of the closing speed that bounces back
-DAMAGE_PER_MPS = 0.04  # damage per m/s of closing speed (a 5 m/s hit ~ a wall hit's 20%)
-MIN_IMPACT_MPS = 0.5  # slower touches (leaning on or shoving a car) add no damage
+# GP4 race telemetry: a 2.19 m/s wheel-to-wheel hit added 0.046% wheel damage and changed neither car's motion
+NEAR_TRAFFIC_M = 3.0  # bots judge cars this close by where they are, not by track position
+CONTACT_DAMAGE_PER_MPS = 0.000213  # damage per m/s of closing speed, once per incident
 CAR_LENGTH_M = 0.58  # f1tenth body length
 FOLLOW_HEADWAY_S = 0.35  # scripted cars keep this time gap (plus 0.25 m) to a car directly ahead
 WAKE_WIDTH_M = 0.31  # a car ahead tows or disturbs only within one car width of our line
@@ -78,7 +78,6 @@ class RaceConfig:
     opponents: int = 6  # the server races 6 opponents
     grid_slot: int = 3  # 0 = pole
     seed: int = 0
-    difficulty: str = "medium"  # bots: easy, medium or hard
     track_degradation: float = 1.0
     track_abrasion: float = 1.0
     pit_window: tuple[int, int] = (2, 9)
@@ -181,6 +180,7 @@ class Car:
     finished_at: float | None = None
     retired: str | None = None
     last_counted_contact: dict[int, float] = field(default_factory=dict)  # stored on the lower-index car of each pair
+    touching: set[int] = field(default_factory=set)  # cars overlapping this one now (lower-index car of each pair)
     contacts: list[_Contact] = field(default_factory=list)
     last_wall_hit: float = -math.inf
     control: tuple[float, float] = (0.0, 0.0)
@@ -304,7 +304,7 @@ def run_race(
         if policy is not None:
             compound = "medium"
         else:
-            skill = with_noise(DIFFICULTIES[config.difficulty], config.opponent_noise)
+            skill = with_noise(BOT_SKILL, config.opponent_noise)
             offset = float(rng.uniform(-0.3, 0.3))
             expert = Expert(track, skill, lateral_offset_m=offset, seed=config.seed * 100 + i)
             compound = ("medium", "hard", "soft")[opponent % 3]
@@ -431,11 +431,7 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None,
                         px, py, pyaw = map(float, poses[car.index])
                         lap = car.lap(length)
                         traffic = [
-                            Traffic(
-                                (other.travelled - car.travelled + length / 2) % length - length / 2,
-                                other.lateral,
-                                float(speeds[other.index]),
-                            )
+                            _traffic_view(car, other, poses, float(speeds[other.index]), length)
                             for other in cars
                             if other is not car and _on_track(other)
                         ]
@@ -835,6 +831,20 @@ def _contact_fault(
     return fault, "at_fault_contact"
 
 
+def _traffic_view(car: Car, other: Car, poses, speed: float, length: float) -> Traffic:
+    """Another car as a bot sees it. Close by it is placed in the bot's own frame, since track gaps
+    and offsets bend around a hairpin surveyed as a sharp kink."""
+    gap = (other.travelled - car.travelled + length / 2) % length - length / 2
+    x, y, yaw = map(float, poses[car.index])
+    dx, dy = float(poses[other.index][0]) - x, float(poses[other.index][1]) - y
+    if math.hypot(dx, dy) < NEAR_TRAFFIC_M:
+        along = dx * math.cos(yaw) + dy * math.sin(yaw)
+        across = -dx * math.sin(yaw) + dy * math.cos(yaw)
+        # track order still decides who is ahead, so two cars never both wait for each other
+        return Traffic(math.copysign(abs(along), gap), car.lateral + across, speed)
+    return Traffic(gap, other.lateral, speed)
+
+
 def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: float) -> None:
     """Resolve impacts between on-track cars and judge fault using motion before any impact this tick."""
     bodies = [car for car in cars if _on_track(car)]
@@ -850,7 +860,11 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: f
             me, them = agents[i].state, agents[j].state
             hit = _overlap(me, agents[i].params, them, agents[j].params)
             if hit is None:
+                car.touching.discard(j)
                 continue
+            if j in car.touching:
+                continue  # still the same incident: cars pass through each other, as on the server
+            car.touching.add(j)
             (nx, ny), depth = hit  # normal from car to other
             v_me, v_them = _velocity(me), _velocity(them)
             closing = float(v_me[0] * nx + v_me[1] * ny) + float(-v_them[0] * nx - v_them[1] * ny)
@@ -861,15 +875,6 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: f
                 c_a = float(vx_a * nx + vy_a * ny)
                 c_b = float(-vx_b * nx - vy_b * ny)
                 fault, reason = _contact_fault(car, other, speed_a, speed_b, c_a, c_b, config, now, length)
-            share = (depth + 1e-3) / 2
-            me[0] -= nx * share
-            me[1] -= ny * share
-            them[0] += nx * share
-            them[1] += ny * share
-            if closing > 0:
-                impulse = (1 + RESTITUTION) * closing / 2
-                _set_speed(me, v_me[0] - impulse * nx, v_me[1] - impulse * ny)
-                _set_speed(them, v_them[0] + impulse * nx, v_them[1] + impulse * ny)
             if wall_reset:
                 continue  # the overlap was made this step by putting a car back from the wall: nobody's contact
             for c, partner in ((car, other), (other, car)):
@@ -886,8 +891,7 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: f
                 )
                 if c.finished_at is not None:
                     continue
-                if closing > MIN_IMPACT_MPS:
-                    c.damage = min(1.0, c.damage + DAMAGE_PER_MPS * closing)
+                c.damage = min(1.0, c.damage + CONTACT_DAMAGE_PER_MPS * max(0.0, closing))
                 if at_fault:
                     c.contact_strikes += 1
                     _add_penalty(c, now, reason, config.contact_penalty_s)
