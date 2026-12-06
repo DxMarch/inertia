@@ -165,6 +165,7 @@ def run_race(
     *,
     opponent_factory: Callable[[], Any] | None = None,
     on_frame: Callable[[int, np.ndarray, Observation, Action], None] | None = None,
+    on_tick: Callable[[int, list["Car"], np.ndarray], None] | None = None,
 ) -> dict[str, Any]:
     """Race `driver` (an object with `drive`, optional `choose_starting_tyre`) against opponents.
 
@@ -263,6 +264,8 @@ def run_race(
                     actions = list(pool.map(_act, active, [observations[car.index] for car in active]))
                 else:
                     actions = [_act(car, observations[car.index]) for car in active]
+                if on_tick is not None:
+                    on_tick(tick, cars, poses)
                 for car, action in zip(active, actions, strict=True):
                     _apply(car, action, config)
                     if car.index == ego and on_frame is not None:

@@ -1,4 +1,4 @@
-"""Godot-style onboard camera for the local simulator.
+"""Server-style onboard camera for the local simulator.
 
 Same geometry as the organizers' cameras (100° horizontal FOV, 0.20 m height, 8° pitch) but
 drawn the way the race's Godot camera looks in the dataset: 320×240, a blue sky gradient, flat
@@ -7,7 +7,7 @@ edge lines, no kerbs, and other cars as coloured open-wheel shapes.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -15,6 +15,7 @@ import numpy as np
 from inertia.racesim.track import RaceTrack
 
 CAR_LENGTH_M, CAR_WIDTH_M, CAR_HEIGHT_M = 0.58, 0.31, 0.10
+WALL_HEIGHT_M = 0.14
 CAR_COLOURS = ((200, 30, 30), (40, 90, 210), (235, 175, 20), (30, 150, 70), (230, 230, 230))
 GROUNDS = ((182, 152, 84), (140, 142, 74), (104, 140, 72), (160, 160, 90))
 TARMACS = ((78, 78, 82), (100, 86, 96), (96, 90, 82), (86, 84, 92))
@@ -24,7 +25,7 @@ SURFACE_COLOURS = {
     "asphalt": (108, 108, 112),
     "concrete": (168, 168, 162),
     "bonded_gravel": (150, 132, 98),
-    "gravel": (192, 172, 128),
+    "gravel": (178, 152, 112),
 }
 BARRIER_COLOURS = {
     "armco": (175, 178, 182),
@@ -37,32 +38,64 @@ BARRIER_COLOURS = {
 
 @dataclass(frozen=True)
 class Look:
-    """Colours of one rendered world; `Look.sample` draws the variety seen across the dataset."""
+    """Colours and scenery of one rendered world.
 
-    ground: tuple[int, int, int] = GROUNDS[0]
-    tarmac: tuple[int, int, int] = TARMACS[0]
-    line: tuple[int, int, int] = (235, 225, 220)
-    sky_top: tuple[int, int, int] = (62, 104, 178)
-    sky_horizon: tuple[int, int, int] = (196, 208, 222)
-    tarmac_mottle: float = 14.0
-    ground_mottle: float = 6.0
-    line_width_m: float = 0.045
+    The defaults follow the race server's 3D Godot scene (GP1 replay): dark uniform tarmac, white
+    edge lines, red and white kerbs, speckled gravel, green grass, walls, hills and a cloudy sky.
+    `Look.dataset()` is the flatter look of the garage dataset's Godot frames.
+    """
+
+    ground: tuple[int, int, int] = (100, 138, 68)
+    tarmac: tuple[int, int, int] = (66, 66, 70)
+    line: tuple[int, int, int] = (238, 238, 236)
+    sky_top: tuple[int, int, int] = (88, 138, 205)
+    sky_horizon: tuple[int, int, int] = (198, 212, 228)
+    tarmac_mottle: float = 4.0
+    ground_mottle: float = 9.0
+    line_width_m: float = 0.035
     kerbs: bool = True  # red and white flat and sawtooth kerbs from the map's runoff profiles
     runoff: bool = True  # asphalt, concrete and gravel run-off and barriers from the same profiles
+    walls: bool = True  # barriers drawn as 3D walls
+    clouds: bool = True
+    hills: bool = True
     sun: tuple[float, float] | None = None  # (column, row) as image fractions
 
     @classmethod
-    def sample(cls, rng: np.random.Generator) -> "Look":
+    def dataset(cls) -> "Look":
+        return cls(
+            GROUNDS[0],
+            TARMACS[0],
+            (235, 225, 220),
+            (62, 104, 178),
+            (196, 208, 222),
+            14.0,
+            6.0,
+            0.045,
+            kerbs=False,
+            runoff=False,
+            walls=False,
+            clouds=False,
+            hills=False,
+        )
+
+    @classmethod
+    def sample(cls, rng: np.random.Generator, style: str = "server") -> "Look":
         def jitter(colour: tuple[int, int, int], amount: float) -> tuple[int, int, int]:
             r, g, b = np.clip(np.asarray(colour) + rng.normal(0, amount, 3), 0, 255).astype(int)
             return int(r), int(g), int(b)
 
-        sun = (float(rng.uniform(0.1, 0.9)), float(rng.uniform(-0.05, 0.15))) if rng.random() < 0.4 else None
-        return cls(
-            ground=jitter(GROUNDS[rng.integers(len(GROUNDS))], 10),
-            tarmac=jitter(TARMACS[rng.integers(len(TARMACS))], 6),
-            tarmac_mottle=float(rng.uniform(8, 20)),
-            sun=sun,
+        if style == "dataset":
+            sun = (float(rng.uniform(0.1, 0.9)), float(rng.uniform(-0.05, 0.15))) if rng.random() < 0.4 else None
+            return replace(
+                cls.dataset(),
+                ground=jitter(GROUNDS[rng.integers(len(GROUNDS))], 10),
+                tarmac=jitter(TARMACS[rng.integers(len(TARMACS))], 6),
+                tarmac_mottle=float(rng.uniform(8, 20)),
+                sun=sun,
+            )
+        base = cls()
+        return replace(
+            base, ground=jitter(base.ground, 8), tarmac=jitter(base.tarmac, 4), sky_top=jitter(base.sky_top, 8)
         )
 
 
@@ -107,7 +140,9 @@ def build_texture(track: RaceTrack, look: Look, *, res: float = 0.025, margin: f
     tarmac = np.asarray(look.tarmac, np.float32) + (look.tarmac_mottle * mottle)[..., None]
     for mask, colour in tex_layers:
         alpha = mask.astype(np.float32)[..., None] / 255
-        tex = tex * (1 - alpha) + (np.asarray(colour, np.float32) + 4 * mottle[..., None]) * alpha
+        grain = 28.0 if colour == SURFACE_COLOURS["gravel"] else 4.0
+        speckle = rng.normal(0, 1, (h, w)).astype(np.float32) if grain > 4 else mottle
+        tex = tex * (1 - alpha) + (np.asarray(colour, np.float32) + grain * speckle[..., None]) * alpha
     tex = tex * (1 - road[..., None]) + tarmac * road[..., None]
     tex = tex * (1 - lines[..., None]) + np.asarray(look.line, np.float32) * lines[..., None]
     return np.clip(tex, 0, 255).astype(np.uint8), (x0, y0, res)
@@ -162,6 +197,30 @@ def _runoff_layers(track: RaceTrack, look: Look, x0: float, y0: float, res: floa
     return list(((m, c) for c, m in masks.items()))
 
 
+def _wall_points(track: RaceTrack) -> list[tuple[np.ndarray, tuple[int, int, int]]]:
+    """Barrier polylines (x, y) per side and barrier type, at the outer edge of the run-off."""
+    g, runoff = track.geometry, track.runoff
+    stations = np.arange(0.0, g.length_m, 0.3)
+    segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1)
+    walls = []
+    for side, sign in ((0, -1.0), (1, 1.0)):
+        pts, colours = [], []
+        for s0, segment in zip(stations.tolist(), segments.tolist(), strict=True):
+            profile = runoff.profiles[runoff.edges[segment, side]]
+            reach = g.width_at(s0)[side] + sum(width for _, width in profile.bands) + 0.03
+            pts.append(g.point_at(s0, sign * reach)[:2])
+            colours.append(BARRIER_COLOURS[profile.barrier])
+        pts.append(pts[0])
+        array = np.asarray(pts)
+        # split into runs of one barrier type so each run gets its colour
+        start = 0
+        for i in range(1, len(colours) + 1):
+            if i == len(colours) or colours[i] != colours[start]:
+                walls.append((array[start : i + 1], colours[start]))
+                start = i
+    return walls
+
+
 @dataclass
 class CarPose:
     x: float
@@ -210,6 +269,9 @@ class RaceCamera:
             glow = np.exp(-r2 / (2 * (0.03 * w) ** 2))[..., None]
             self.sky = self.sky * (1 - glow) + np.array([255, 240, 225]) * glow
         self.horizon = np.asarray(self.look.sky_horizon, np.float32)
+        self.col_angle = np.arctan2(-(np.arange(w) - w / 2 + 0.5), self.f).astype(np.float32)
+        self.pano = self._panorama(int(np.argmax(ground[:, 0])) if ground[:, 0].any() else h // 2)
+        self.walls = _wall_points(self.track) if self.look.walls else []
 
     def render(self, x: float, y: float, yaw: float, cars: list[CarPose] | tuple[CarPose, ...] = ()) -> np.ndarray:
         c, s = math.cos(yaw), math.sin(yaw)
@@ -219,11 +281,18 @@ class RaceCamera:
         row = ((wy - self.y0) / self.res).astype(np.int32)
         th, tw = self.tex.shape[:2]
         inside = self.ground & (col >= 0) & (col < tw) & (row >= 0) & (row < th)
-        out = self.sky.copy()
+        if self.pano is not None:
+            pw = self.pano.shape[1]
+            idx = ((yaw + self.col_angle) / (2 * math.pi) * pw).astype(np.int32) % pw
+            out = self.pano[:, idx].copy()
+        else:
+            out = self.sky.copy()
         ground = self.tex[np.clip(row, 0, th - 1), np.clip(col, 0, tw - 1)].astype(np.float32)
         ground = ground * (1 - self.haze) + self.horizon * self.haze
         out[inside] = ground[inside]
         frame = np.clip(out, 0, 255).astype(np.uint8)
+        for points, colour in self.walls:
+            self._draw_wall(frame, points, colour, x, y, c, s)
         visible = []
         for car in cars:
             dx, dy = car.x - x, car.y - y
@@ -233,6 +302,55 @@ class RaceCamera:
         for ahead, left, rel_yaw, colour in sorted(visible, reverse=True):
             self._draw_car(frame, ahead, left, rel_yaw, colour)
         return frame
+
+    def _panorama(self, horizon_row: int) -> np.ndarray | None:
+        """360° sky strip (image rows × azimuth columns) with clouds and a line of green hills."""
+        look = self.look
+        if not (look.clouds or look.hills):
+            return None
+        rng = np.random.default_rng(self.seed + 7)
+        width = int(2 * math.pi * self.f)
+        sky: np.ndarray = np.repeat(self.sky[:, :1], width, axis=1).astype(np.float64)
+        h = self.height
+        if look.clouds:
+            noise = 0.75 * _mottle((h, width), rng, 45) + 0.25 * _mottle((h, width), rng, 12)
+            fade = np.clip((horizon_row - np.arange(h)) / max(horizon_row, 1), 0, 1)[:, None] ** 0.5
+            cover = np.clip((noise - 0.5) / 0.9, 0, 1) * fade
+            sky = sky * (1 - cover[..., None]) + np.array([246, 246, 248], np.float32) * cover[..., None]
+        if look.hills:
+            az = np.arange(width) / width * 2 * math.pi
+            ridge = np.zeros(width)
+            for k, a in ((2, 5), (5, 3), (11, 1.5), (23, 0.8)):
+                ridge += a * np.sin(k * az + rng.uniform(0, 2 * math.pi))
+            top = horizon_row - (7 + ridge)  # hill crest a few rows above the horizon
+            rows = np.arange(h)[:, None]
+            hill = (rows >= top[None, :]) & (rows <= horizon_row + 2)
+            shade = np.array([122, 150, 92], np.float32) + 6 * _mottle((h, width), rng, 4)[..., None]
+            sky = np.where(hill[..., None], shade, sky)
+        return np.clip(sky, 0, 255).astype(np.float32)
+
+    def _draw_wall(self, frame, points: np.ndarray, colour, x: float, y: float, c: float, s: float) -> None:
+        dx, dy = points[:, 0] - x, points[:, 1] - y
+        ahead, left = c * dx + s * dy, -s * dx + c * dy
+        near = (ahead > 0.25) & (ahead < 35) & (np.abs(left) < ahead * 1.3 + 1.0)
+        idx = np.nonzero(near[:-1] & near[1:])[0]
+        if not len(idx):
+            return
+        order = idx[np.argsort(-ahead[idx])]
+        for i in order:
+            quad = np.array(
+                [
+                    (ahead[i], left[i], 0.0),
+                    (ahead[i + 1], left[i + 1], 0.0),
+                    (ahead[i + 1], left[i + 1], WALL_HEIGHT_M),
+                    (ahead[i], left[i], WALL_HEIGHT_M),
+                ]
+            )
+            pixels = self._project(quad)
+            if pixels is None:
+                continue
+            shade = tuple(int(v * (0.85 + 0.15 * (i % 2))) for v in colour)
+            cv2.fillConvexPoly(frame, np.rint(pixels * 16).astype(np.int32), shade, cv2.LINE_AA, 4)
 
     def _project(self, pts: np.ndarray) -> np.ndarray | None:
         """Ego-frame points (ahead, left, up from the ground) to pixel (column, row)."""
