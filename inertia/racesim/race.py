@@ -7,7 +7,9 @@ What is modelled, and how closely (see docs/RACESIM.md):
   * Tyres: wear per metre (more in corners) and grip from the compound specs in `race_info`.
   * Pit stops: inside the pit window a request takes the car into a pit lane along the venue's
     pit building at the speed limit; it stops in the box, changes tyres and rejoins (one or two stops).
-  * Slipstream and dirty air from the time gap to the car ahead; contact adds damage and slows the rear car.
+  * Slipstream and dirty air from the time gap to the car ahead.
+  * Contact: touching cars are pushed apart, damage and speed loss scale with the impact speed,
+    and a retired car left on track is a static obstacle.
   * Latency: every drive() call is timed; with a deadline set, the first slower action retires the car.
   * Strikes: track-limit excursions and contacts; `max_strikes` (5) means a black flag.
   * Sporting penalties: the third track-limit excursion adds time to the race classification.
@@ -41,6 +43,9 @@ from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear
 
 WEAR_PER_M = 0.00022 * 1.35
 CONTACT_GAP_S = 1.0
+RESTITUTION = 0.2  # car-to-car impacts: share of the closing speed that bounces back
+DAMAGE_PER_MPS = 0.04  # damage per m/s of closing speed (a 5 m/s hit ~ a wall hit's 20%)
+MIN_IMPACT_MPS = 0.5  # slower touches (leaning on or shoving a car) add no damage
 CAR_LENGTH_M = 0.58  # f1tenth body length
 FOLLOW_HEADWAY_S = 0.35  # scripted cars keep this time gap (plus 0.25 m) to a car directly ahead
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
@@ -393,7 +398,7 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None)
             for car in cars:
                 _advance(car, new_poses[car.index], agents[car.index], track, config, t + PHYSICS_DT)
             if not qualifying:
-                _contacts(cars, agents, env.unwrapped.sim, config, t + PHYSICS_DT)  # type: ignore[attr-defined]
+                _contacts(cars, agents, config, t + PHYSICS_DT)
             for car in cars:
                 if car.retired is None and car.finished_at is None and car.travelled >= config.laps * length:
                     car.finished_at = t + PHYSICS_DT
@@ -634,34 +639,80 @@ def _sl(g, x: float, y: float) -> tuple[float, float]:
     return p.s_m, p.lateral_m
 
 
-def _contacts(cars: list[Car], agents, sim, config: RaceConfig, now: float) -> None:
-    """New contact: 5% damage each, the rear car slows to the front car's speed, and overlapping cars separate.
+def _contacts(cars: list[Car], agents, config: RaceConfig, now: float) -> None:
+    """Car-to-car contact as an inelastic impact between equal-mass bodies.
 
-    Touching the same car again within `CONTACT_GAP_S` of the last touch is the same incident.
+    Every overlapping pair of cars on track is pushed apart along the contact normal and the
+    closing velocity is exchanged with `RESTITUTION`, so the impact speed sets each car's speed
+    change; sideways motion is scrubbed. Each impact above `MIN_IMPACT_MPS` adds damage in
+    proportion to the closing speed. A retired car left on track is a static obstacle: it is
+    never moved, and the moving car takes the whole push and speed change. Touching the same
+    car again within `CONTACT_GAP_S` of the last touch is the same incident (one strike).
     """
-    on_track = [_on_track(car) for car in cars]
-    for car, idx in zip(cars, sim.collision_idx, strict=True):
-        partner = int(idx)
-        if (
-            partner >= 0
-            and on_track[car.index]
-            and on_track[partner]
-            and car.retired is None
-            and car.finished_at is None
-        ):
-            other = cars[partner]
-            if now - car.contact.get(partner, -math.inf) > CONTACT_GAP_S:
-                car.damage = min(1.0, car.damage + 0.05)
-                car.contact_strikes += 1
-                _strike(car, config)
-                if car.travelled < other.travelled:
-                    agents[car.index].state[3] = min(agents[car.index].state[3], 0.9 * agents[partner].state[3])
-            me, them = agents[car.index].state, agents[partner].state
-            dx, dy = me[0] - them[0], me[1] - them[1]
-            dist = max(math.hypot(dx, dy), 1e-3)
-            me[0] += 0.01 * dx / dist  # both cars get this push, in opposite directions
-            me[1] += 0.01 * dy / dist
-            car.contact[partner] = now
+    bodies = [car for car in cars if _on_track(car)]
+    for a, car in enumerate(bodies):
+        for other in bodies[a + 1 :]:
+            i, j = car.index, other.index
+            me, them = agents[i].state, agents[j].state
+            hit = _overlap(me, agents[i].params, them, agents[j].params)
+            if hit is None:
+                continue
+            (nx, ny), depth = hit  # normal from car to other
+            inv_me, inv_them = (0.0 if car.retired else 1.0), (0.0 if other.retired else 1.0)
+            if inv_me + inv_them == 0:
+                continue
+            share = (depth + 1e-3) / (inv_me + inv_them)
+            me[0] -= nx * share * inv_me
+            me[1] -= ny * share * inv_me
+            them[0] += nx * share * inv_them
+            them[1] += ny * share * inv_them
+            v_me, v_them = _velocity(me), _velocity(them)
+            closing = float((v_me[0] - v_them[0]) * nx + (v_me[1] - v_them[1]) * ny)
+            if closing > 0:
+                impulse = (1 + RESTITUTION) * closing / (inv_me + inv_them)
+                _set_speed(me, v_me[0] - impulse * inv_me * nx, v_me[1] - impulse * inv_me * ny)
+                _set_speed(them, v_them[0] + impulse * inv_them * nx, v_them[1] + impulse * inv_them * ny)
+            for c, partner in ((car, other), (other, car)):
+                if c.retired or c.finished_at is not None:
+                    continue
+                if closing > MIN_IMPACT_MPS:
+                    c.damage = min(1.0, c.damage + DAMAGE_PER_MPS * closing)
+                if now - c.contact.get(partner.index, -math.inf) > CONTACT_GAP_S:
+                    c.contact_strikes += 1
+                    _strike(c, config)
+                c.contact[partner.index] = now
+                if c.damage >= 1.0:
+                    _retire(c, "damage", config)
+
+
+def _overlap(a, a_params, b, b_params) -> tuple[tuple[float, float], float] | None:
+    """Separating-axis test for two car bodies: (unit normal from a to b, depth), or None if apart."""
+    centre = (b[0] - a[0], b[1] - a[1])
+    boxes = [
+        (math.cos(s[4]), math.sin(s[4]), p["length"] / 2, p["width"] / 2) for s, p in ((a, a_params), (b, b_params))
+    ]
+    best: tuple[tuple[float, float], float] | None = None
+    for cos, sin, _, _ in boxes:
+        for ax, ay in ((cos, sin), (-sin, cos)):
+            reach = sum(hl * abs(c * ax + s * ay) + hw * abs(-s * ax + c * ay) for c, s, hl, hw in boxes)
+            d = centre[0] * ax + centre[1] * ay
+            depth = reach - abs(d)
+            if depth <= 0:
+                return None
+            if best is None or depth < best[1]:
+                sign = 1.0 if d >= 0 else -1.0
+                best = ((ax * sign, ay * sign), depth)
+    return best
+
+
+def _velocity(state) -> tuple[float, float]:
+    heading = state[4] + state[6]  # yaw plus slip angle
+    return state[3] * math.cos(heading), state[3] * math.sin(heading)
+
+
+def _set_speed(state, vx: float, vy: float) -> None:
+    heading = state[4] + state[6]
+    state[3] = max(0.0, vx * math.cos(heading) + vy * math.sin(heading))
 
 
 def _latency(values: list[float]) -> dict[str, float]:

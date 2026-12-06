@@ -93,7 +93,7 @@ treats these as distinct sanctions:
   Local timing isn't the race's hardware, so it is off by default; the summary always counts
   steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
 - **Retired cars:** cleared from the track by default; `--keep-retired` leaves them parked
-  where they stopped as obstacles, as in the GP1 rerun. Hitting one counts as a strike
+  where they stopped as static obstacles, as in the GP1 rerun. Hitting one counts as a strike
   for the active car.
 
 ## Opponents
@@ -124,5 +124,9 @@ against practice telemetry:
   lost at Spielberg. The real pit-lane speed, dwell and geometry are unknown.
   `pit_status` is `none`, `requested` or `in_pit`; the real values are unknown.
 - Opponents follow an offset centreline with a grip-limited speed profile (4.6–5.0 m/s).
-- Contact between cars adds 5% damage, slows the rear car to 90% of the front car's speed and
-  pushes overlapping cars apart; a wall hit adds 20%. The organizers' damage model is unknown.
+- Contact between cars is an impact between equal-mass bodies: overlapping cars are pushed
+  apart, the closing speed is exchanged with a restitution of 0.2 (sideways motion is
+  scrubbed), and each impact faster than 0.5 m/s (not a car leaning on another) adds 4% damage
+  per m/s of closing speed to both cars, so a 5 m/s hit matches a wall hit's 20%. A retired car
+  left on track is a static obstacle: it never moves, and the car hitting it takes the whole
+  impact. The organizers' damage model is unknown.
