@@ -2,6 +2,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -10,6 +11,33 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 @unittest.skipUnless(HAS_TORCH, "requires uv sync --group train")
 class GaragePPOTest(unittest.TestCase):
+    def test_residual_curriculum_excludes_held_out_tracks_in_both_stages(self):
+        import torch
+
+        from inertia.racesim.race import Car
+        from inertia.training import garage_ppo
+        from inertia.training.dataset import TRAIN_TRACKS
+
+        def fake_race(driver, config, *, on_tick):
+            cars = [Car(i, (0, 0, 0), "medium") for i in range(config.opponents + 1)]
+            on_tick(0, cars, np.zeros((len(cars), 3)))
+            return {"scores": False, "strikes": 0, "laps_completed": 0}
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(garage_ppo, "warm_start", return_value=garage_ppo.ActorCritic()),
+            patch.object(garage_ppo, "run_race", side_effect=fake_race) as race,
+            patch.object(garage_ppo, "ppo_update"),
+            patch.object(torch.cuda, "is_available", return_value=False),
+        ):
+            weights = Path(folder) / "weights"
+            weights.mkdir()
+            garage_ppo.train_residual((), weights, seed=0)
+
+        configs = [call.args[1] for call in race.call_args_list]
+        for difficulty in ("easy", "medium"):
+            self.assertEqual({cfg.track.casefold() for cfg in configs if cfg.difficulty == difficulty}, TRAIN_TRACKS)
+
     def test_residual_policy_starts_from_teacher_and_preserves_pit_request(self):
         import torch
         from simulation.grand_prix.policy import Observation

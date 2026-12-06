@@ -19,7 +19,7 @@ from inertia.perception.race_lines import Driver as ResidualDriver
 from inertia.perception.race_lines import residual_action
 from inertia.racesim.pit import SERVER_PHASES
 from inertia.racesim.race import Car, RaceConfig, run_race
-from inertia.training.dataset import TRAIN_TRACKS, Shard
+from inertia.training.dataset import TEST_TRACKS, TRAIN_TRACKS, Shard
 from inertia.training.policies import PolicySpec
 
 SIM_TAG = "rl-sim-multicar-2026-12-06"
@@ -302,10 +302,11 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-5)
     races: list[dict[str, Any]] = []
     metadata = weights_dir.parent / "training.json"
+    tracks = tuple(track for track in EVENT_TRACKS if track.casefold() not in TEST_TRACKS)
     print(f"Residual PPO simulator: {SIM_TAG} {SIM_COMMIT}; device: {device}", flush=True)
     for laps, opponents, difficulty in [(2, 1, "easy")] * 4 + [(3, 3, "medium")] * 8:
         index = len(races)
-        track = EVENT_TRACKS[index % len(EVENT_TRACKS)]
+        track = tracks[index % len(tracks)]
         config = RaceConfig(
             track=track,
             seed=seed + index,
