@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from inertia.racesim.camera import KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
+from inertia.racesim.camera import CAR_LIVERIES, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
 from inertia.racesim.track import RaceTrack
 from inertia.racesim.venue import RAMP_M, pit_lane
 
@@ -239,7 +239,10 @@ class GodotCamera:
 
     def render(self, x: float, y: float, yaw: float, cars: list[CarPose] | tuple[CarPose, ...] = ()) -> np.ndarray:
         assert self._sock is not None
-        request = {"cam": [x, y, yaw], "cars": [[c.x, c.y, c.yaw, *c.colour] for c in cars]}
+        request = {
+            "cam": [x, y, yaw],
+            "cars": [[c.x, c.y, c.yaw, *c.colour, *CAR_LIVERIES.get(c.colour, c.colour)] for c in cars],
+        }
         self._sock.sendall((json.dumps(request) + "\n").encode())
         size = self.width * self.height * 3
         data = bytearray()

@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from inertia.racesim.camera import CarPose, Look, RaceCamera
+from inertia.racesim.camera import CAR_COLOURS, CarPose, Look, RaceCamera
 from inertia.racesim.godot_camera import GodotCamera, find_godot
 from inertia.racesim.track import RaceTrack
 
@@ -58,6 +58,10 @@ class GodotCameraTest(unittest.TestCase):
         red_paint = red[:, :, 0].astype(int) - red[:, :, 2] > 40
         blue_paint = blue[:, :, 2].astype(int) - blue[:, :, 0] > 40
         self.assertGreater(np.count_nonzero(red_paint & blue_paint), 20)
+
+        teal = camera.render(*pose, [CarPose(*car_pose, colour=CAR_COLOURS[0])]).astype(int)
+        lime_trim = (teal[:, :, 1] - teal[:, :, 2] > 60) & (teal[:, :, 1] - teal[:, :, 0] < 55)
+        self.assertGreater(np.count_nonzero(lime_trim & np.any(teal != empty, axis=2)), 5)
         np.testing.assert_array_equal(empty, camera.render(*pose))
 
 

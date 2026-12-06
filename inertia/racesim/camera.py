@@ -16,7 +16,14 @@ from inertia.racesim.track import RaceTrack
 
 CAR_LENGTH_M, CAR_WIDTH_M, CAR_HEIGHT_M = 0.58, 0.31, 0.10
 WALL_HEIGHT_M = 0.14
-CAR_COLOURS = ((200, 30, 30), (40, 90, 210), (235, 175, 20), (16, 105, 99), (230, 230, 230))
+# GP1 body paint -> trim, in team order 01, 02, 03, 04.
+CAR_LIVERIES = {
+    (12, 61, 54): (185, 202, 42),
+    (166, 24, 38): (228, 225, 216),
+    (187, 66, 27): (215, 111, 63),
+    (28, 66, 167): (224, 177, 26),
+}
+CAR_COLOURS = tuple(CAR_LIVERIES)
 GROUNDS = ((182, 152, 84), (140, 142, 74), (104, 140, 72), (160, 160, 90))
 TARMACS = ((78, 78, 82), (100, 86, 96), (96, 90, 82), (86, 84, 92))
 KERB_RED, KERB_WHITE = (200, 40, 40), (235, 235, 230)

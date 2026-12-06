@@ -1,6 +1,6 @@
 # Render server for inertia.racesim: builds the circuit from a scene JSON written by
 # inertia/racesim/godot_camera.py, then renders one onboard frame per request over TCP.
-# Request: one JSON line {"cam": [x, y, yaw], "cars": [[x, y, yaw, r, g, b], ...]}.
+# Request: one JSON line {"cam": [x, y, yaw], "cars": [[x, y, yaw, paint_r, paint_g, paint_b, trim_r, trim_g, trim_b], ...]}.
 # Reply: width*height*3 bytes of RGB. Sim coordinates (x, y, z up) map to Godot (x, z, -y).
 extends SceneTree
 
@@ -126,4 +126,4 @@ func _pose(request, cam_height: float, pitch_deg: float):
 			var c: Array = wanted[i]
 			node.position = _to_godot(c[0], c[1], 0.0)
 			node.rotation = Vector3(0, c[2], 0)
-			node.set_team_colour(Color8(int(c[3]), int(c[4]), int(c[5])))
+			node.set_livery(Color8(int(c[3]), int(c[4]), int(c[5])), Color8(int(c[6]), int(c[7]), int(c[8])))
