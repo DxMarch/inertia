@@ -91,3 +91,19 @@ runner provides its `simulation.grand_prix.policy`, and race-time code imports t
 from it. Never add
 a folder named `simulation/` at the repo root: it would shadow the real package on the official
 servers.
+
+## Model factory and policy leaderboard
+
+Train the two reference policies on the garage dataset, then compare their
+closed-loop solo laps on all four public circuits and their offline error on
+held-out Zandvoort:
+
+```sh
+uv run python -m inertia.training train mean
+uv run python -m inertia.training train speed-linear
+uv run python -m inertia.training benchmark --lap-details data/solo-laps.json
+```
+
+Add `--backend modal` before a subcommand to use the private Modal dataset and
+model volumes. See [Training](docs/TRAINING.md#model-factory) for the plug-in
+interface, model downloads and what the leaderboard measures.
