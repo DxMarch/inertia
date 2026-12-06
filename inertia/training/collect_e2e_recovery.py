@@ -9,8 +9,8 @@ import numpy as np
 from simulation.grand_prix.policy import Action, Observation
 from simulation.grand_prix.time_trial import TimeTrialConfig, run_lap
 
-from inertia.perception.cv_planner import Driver as Expert
-from inertia.perception.e2e_imitation import Driver
+from inertia.policy.e2e_imitation import Driver
+from inertia.training.e2e_cv_expert import Driver as Expert
 
 
 class Collector:

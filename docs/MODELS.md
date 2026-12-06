@@ -10,17 +10,20 @@ SHAs are full 40-character commits; the Zandvoort score is the offline held-out 
 | 2026-12-06 | E2E imitation, factory run | `455cfa537ce60b942ea786655a85414c3a48280e` | — (Modal registry only) | 0.0405 rad / 0.735 m/s replay MAE | Not run in portal |
 | 2026-12-06 | E2E imitation, 40 epochs | `3b6605a46f9a6081f4f168673603a6e7eeef8482` | — (Modal only) | 0.0389 rad / 0.717 m/s MAE | Not run in portal |
 | 2026-12-06 | E2E imitation, 20 epochs | `3b6605a46f9a6081f4f168673603a6e7eeef8482` | — (Modal only) | 0.0400 rad / 0.726 m/s MAE | Not run in portal |
+| 2026-12-05 | d0-all (DAgger iteration 0), `speed_gain` 1.3, traffic on; Spielberg local 45.7 s, 4/4 clean | `483918df00da305f4e46a17e51e4ac865b07cbe5` | `e9d83a66fd339d5e808aae3fae35d6a915ed5c10` | not recorded | not recorded |
+| 2026-12-05 | v1-all, `speed_gain` 1.15 (Round 1 files, moved to our repo) | `2d35a5260d4b4c67a54ee212978193522e224045` | `89aaee2f22eaeb092bce0766aa339d083241f6d1` | not recorded | not recorded |
+| 2026-12-05 | v1-all, `speed_gain` 1.15 (Round 1) | `b2bca1ab151f53efda8c5376058884bbe63846dd` (`crawallw/inertia` fork) | `23628870a05f8a31523b943f95de8df69623f9c3` (`crawall/inertia`) | not recorded | not recorded |
 
 ## End-to-end imitation with recovery rollouts
 
 Use **recovery ×8** for the next simulator and portal checks. It completed
 all four public circuits at both seeds, with zero track-limit excursions.
-The architecture, inference entry point and pit strategy are unchanged.
+The architecture, checkpoint format and pit strategy are unchanged.
 The training change adds 6,440 expert-labelled frames from the three manifest
 training circuits only: one rollout per circuit with perturbed expert steering
 and one with student control when it agrees sufficiently with the expert.
-The collector uses `cv_planner` for labels, not track position. Zandvoort was
-not used for fitting or rollout collection.
+The collector uses the original camera-only CV driver for labels, not track
+position. Zandvoort was not used for fitting or rollout collection.
 
 ```sh
 uv run --group train python -m inertia.training.collect_e2e_recovery \
@@ -31,8 +34,8 @@ uv run --group train python -m inertia.training.collect_e2e_recovery \
 uv run modal volume put inertia-runs <recovery-dir> /e2e-recovery-seeds11-23
 uv run modal run -m inertia.training.modal_e2e_imitation \
   --run e2e-imitation-recovery-r8 --recovery e2e-recovery-seeds11-23 --recovery-repeats 8
-uv run python -m inertia.training --backend modal \
-  fetch e2e-imitation e2e-imitation-recovery-r8 <destination>
+uv run modal volume get inertia-model-registry \
+  /e2e-imitation/e2e-imitation-recovery-r8/weights/e2e-imitation.pt <weights-dir>/e2e-imitation.pt
 ```
 
 Use a fresh output directory for collection. Both 20-epoch checkpoints are
@@ -58,15 +61,16 @@ Godot rendering, hidden-track transfer or wheel-to-wheel race behavior.
 
 ## End-to-end imitation
 
-Entry point: `inertia.perception.e2e_imitation:Drive`. Both renderers are
-included in training (53,270 frames), with the manifest's Zandvoort split
+Entry point: `inertia.policy.e2e_imitation:Drive`
+(`inertia.perception.e2e_imitation:Drive` is a compatibility alias). Both
+renderers are included in training (53,270 frames), with the manifest's Zandvoort split
 reserved for evaluation (14,573 frames). Training used seed 42, batch size 128,
 PyTorch 2.6.0 and an A10G.
 
 A CNN predicts steering and target speed from the cropped camera, current
 speed, tyre wear and count of cars ahead. Training augments colours and mirrors
-images. The alternate entry point runs on CPU and reuses the default pit and
-tyre strategy without changing the submission driver.
+images. The alternate entry point runs on CPU and uses the shared wear-based
+pit and tyre strategy without changing the submission driver's early-stop setting.
 
 Standalone training and evaluation:
 
@@ -76,12 +80,12 @@ uv run modal volume get inertia-runs /e2e-imitation-seed42/e2e-imitation.pt <wei
 # Or train on a local GPU after uv sync --group train:
 uv run --group train python -m inertia.training.e2e_imitation --output <weights-dir>
 uv run --group train gp-sim lap --track spielberg --policy . \
-  --entry-point inertia.perception.e2e_imitation:Drive --weights-dir <weights-dir>
+  --entry-point inertia.policy.e2e_imitation:Drive --weights-dir <weights-dir>
 ```
 
 Only stage `e2e-imitation.pt` for inference; `metrics.json` is experiment output.
 
-With the [model factory](https://github.com/DxMarch/inertia/pull/14), add
+With the separate [model factory PR](https://github.com/DxMarch/inertia/pull/14) applied, add
 `--plugin inertia.training.e2e_factory` to the train and benchmark commands:
 
 ```sh

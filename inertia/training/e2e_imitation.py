@@ -10,7 +10,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from inertia.perception.e2e_inputs import (
+from inertia.policy.e2e_inputs import (
     IMAGE_HEIGHT,
     IMAGE_WIDTH,
     SKY_ROWS,

@@ -8,12 +8,16 @@ from unittest.mock import Mock
 import numpy as np
 from simulation.grand_prix.policy import OpponentReading
 
-from inertia.perception.e2e_imitation import Driver
-from inertia.perception.e2e_inputs import WEIGHTS_FILE, camera_input
+from inertia.perception.e2e_imitation import Drive as LegacyDrive
+from inertia.policy.e2e_imitation import Driver
+from inertia.policy.e2e_inputs import WEIGHTS_FILE, camera_input
 from tests.test_driver import race_observation
 
 
 class ImitationDriverTest(unittest.TestCase):
+    def test_legacy_entry_point(self):
+        self.assertIs(LegacyDrive, Driver)
+
     def test_godot_downsampling_matches_local_input(self):
         local = np.zeros((120, 160, 3), dtype=np.uint8)
         local[40:] = [11, 100, 250]
@@ -33,6 +37,8 @@ class ImitationDriverTest(unittest.TestCase):
     def test_controls_and_pit_strategy(self):
         driver = Driver()
         driver._infer = Mock(return_value=(-0.5, 0.75))
+        early = driver.drive(race_observation(lap=2, wear=0.05, stop_served=False))
+        self.assertFalse(early.pit_request)
         near_pit = replace(
             race_observation(lap=9, wear=0.3, stop_served=False),
             tyre_wear=None,
@@ -52,6 +58,8 @@ class ImitationDriverTest(unittest.TestCase):
         again = driver.drive(race_observation(lap=9, wear=0.0, stop_served=False))
         self.assertTrue(again.pit_request)
         self.assertEqual(first.pit_compound, again.pit_compound)
+        served = driver.drive(race_observation(lap=9, wear=0.0, stop_served=True, compound=first.pit_compound))
+        self.assertFalse(served.pit_request)
 
     @unittest.skipUnless(find_spec("torch"), "optional training group not installed")
     def test_loads_scripted_policy(self):

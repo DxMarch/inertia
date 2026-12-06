@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from inertia.perception.e2e_imitation import Driver
+from inertia.policy.e2e_imitation import Driver
 from inertia.training.dataset import Shard
 from inertia.training.policies import PolicySpec
 

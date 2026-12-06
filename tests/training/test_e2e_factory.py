@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from inertia.perception.e2e_inputs import WEIGHTS_FILE
+from inertia.policy.e2e_inputs import WEIGHTS_FILE
 
 
 @unittest.skipUnless(find_spec("inertia.training.policies") and find_spec("torch"), "factory and torch are required")

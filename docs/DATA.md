@@ -12,7 +12,7 @@ Add new findings here, with how they were measured.
 
 - **Same geometry, different style.** Both cameras use a 100° horizontal field
   of view, 0.20 m height and 8° downward pitch (`simulation/grand_prix/pov.py`,
-  and `inertia/perception/cv_planner.py`). The horizon sits at 40–42% of the image
+  and the template's `participants/cv_planner.py`). The horizon sits at 40–42% of the image
   height in both: rows 95–101 of 240 in Godot, row 51 of 120 locally.
 - **Model input is always 160×120.** 320×240 is exactly 2× 160×120, so we
   average Godot frames over 2×2 blocks and use local frames as they are. The
@@ -30,7 +30,7 @@ Add new findings here, with how they were measured.
   Silverstone, orange-brown at Spa and Zandvoort, sometimes changing within a lap.
   Hidden circuits may look different again, so augment colours.
 - **The road is the common signal:** dark grey against lighter ground in both
-  renderers. Our baseline `cv_planner` finds road as pixels with R ≈ G ≈ B.
+  renderers. The template's `cv_planner` found road as pixels with R ≈ G ≈ B.
 - **Other cars** are small red-and-black shapes near the horizon.
 
 ## Dataset
@@ -47,7 +47,8 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
   (`race_traffic_tyrewear`), 5.3 (`race_grid`, `race_godot`), 5.4 (`map_reference`, `recovery`, `corner`) and 6.8 m/s
   (`vision_lap`). `vision_lap` sometimes outputs 0. Raw speed labels average
   several different drivers.
-- **Measured speeds** are 0–7 m/s.
+- **Measured speeds** are 0–7 m/s. `Silverstone_vision_lap` has about 1,850 rows
+  of a stalled car (speed 0, target 0) that would teach the model to stop; training drops them.
 - **Frame history:** pair rows only within an episode with consecutive ticks.
   `recovery`, `crash_recovery` and `corner` are fully consecutive; the lap
   segments mix 1- and 2-tick steps; race shards are recorded every 2 ticks
@@ -61,7 +62,7 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
 
 ## Local laps
 
-Baseline `driver:Drive` (`cv_planner` steering), `uv run gp-sim lap`, default seed:
+The template's `cv_planner` steering (our former baseline), `uv run gp-sim lap`, default seed:
 
 | Circuit | Length | Lap | Excursions |
 | --- | --- | --- | --- |

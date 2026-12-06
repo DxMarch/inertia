@@ -1,7 +1,7 @@
 # Adapted from the contestant starter template:
 # https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/b03340c80fa4426d79a4a534d29c8717a916f951/participants/cv_planner.py
 
-"""Camera geometry and speed planning for the official solo time trial."""
+"""Original camera-only solo driver used as the imitation recovery expert."""
 
 import math
 from functools import lru_cache

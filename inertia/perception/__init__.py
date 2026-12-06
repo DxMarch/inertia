@@ -1,1 +1,1 @@
-"""Camera frame preprocessing, models and NumPy inference."""
+"""Compatibility for the original imitation policy entry point."""
