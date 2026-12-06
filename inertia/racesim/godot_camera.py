@@ -35,6 +35,13 @@ LINE = (236, 236, 234)
 LINE_WIDTH_M = 0.035
 SPECKLE_MEAN = 0.8  # mean of the gravel noise ramp in server.gd (0.6 to 1.0)
 SCENE_VERSION = 12  # bump when build_scene changes, to refresh cached scenes
+# Fitted to the GP1 replay's 1280x720 chase cam on the Spielberg main straight: road-edge
+# vanishing point plus the car's rear-wheel width and wheel rows (docs/RACESIM.md).
+CHASE_HFOV_DEG = 97.0  # ~65 deg vertical at 16:9
+CHASE_HEIGHT_M = 0.32
+CHASE_PITCH_DEG = 13.0
+CHASE_BACK_M = 0.87  # behind the car's centre
+CHASE_FOLLOW = 0.15  # per-frame share of the heading change the camera catches up (it lags in corners)
 
 
 def find_godot() -> str:
@@ -199,9 +206,32 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     return [ground.as_json(), surface.as_json(), gravel.as_json(), hills.as_json()]
 
 
+def camera_pose(
+    x: float,
+    y: float,
+    yaw: float,
+    view_yaw: float | None,
+    back: float,
+    height: float,
+    pitch_deg: float,
+    follow: float = 1.0,
+) -> tuple[float, float, float, float, float]:
+    """(x, y, z, yaw, pitch down) of a camera `back` metres behind the car whose heading closes
+    `follow` of the gap to the car's each frame (1 = rigid, starting from `view_yaw`)."""
+    view = yaw
+    if view_yaw is not None:
+        view = view_yaw + follow * math.remainder(yaw - view_yaw, 2 * math.pi)
+    return x - back * math.cos(view), y - back * math.sin(view), height, view, pitch_deg
+
+
 @dataclass
 class GodotCamera:
-    """Same interface as `RaceCamera.render`: pose in, (height, width, 3) uint8 RGB frame out."""
+    """Same interface as `RaceCamera.render`: pose in, (height, width, 3) uint8 RGB frame out.
+
+    The defaults are the onboard camera the policy sees (the template's 100 deg / 0.20 m / 8 deg).
+    `GodotCamera.chase` is the broadcast chase cam: `cam_back` metres behind the car, which is drawn
+    in `ego_colour`.
+    """
 
     track: RaceTrack
     width: int = 320
@@ -211,6 +241,10 @@ class GodotCamera:
     pitch_deg: float = 8.0
     seed: int = 0
     port: int = 0
+    cam_back: float = 0.0
+    follow: float = 1.0
+    ego_colour: tuple[int, int, int] | None = None
+    _view_yaw: float | None = field(default=None, init=False, repr=False)
     _process: subprocess.Popen | None = field(default=None, init=False, repr=False)
     _sock: socket.socket | None = field(default=None, init=False, repr=False)
 
@@ -239,7 +273,7 @@ class GodotCamera:
             )
             scene = (
                 cache
-                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.cam_height}.json"
+                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.hfov_deg}.json"
             )
             scene.write_text(json.dumps(payload))
         port = self.port or _free_port()
@@ -269,10 +303,27 @@ class GodotCamera:
                 time.sleep(0.2)
         self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
+    @classmethod
+    def chase(cls, track: RaceTrack, ego_colour: tuple[int, int, int], **kwargs) -> GodotCamera:
+        rig = dict(
+            width=640,
+            height=360,
+            hfov_deg=CHASE_HFOV_DEG,
+            cam_height=CHASE_HEIGHT_M,
+            pitch_deg=CHASE_PITCH_DEG,
+            cam_back=CHASE_BACK_M,
+            follow=CHASE_FOLLOW,
+        )
+        return cls(track, ego_colour=ego_colour, **{**rig, **kwargs})
+
     def render(self, x: float, y: float, yaw: float, cars: list[CarPose] | tuple[CarPose, ...] = ()) -> np.ndarray:
         assert self._sock is not None
+        if self.ego_colour is not None:
+            cars = [CarPose(x, y, yaw, self.ego_colour), *cars]
+        cam = camera_pose(x, y, yaw, self._view_yaw, self.cam_back, self.cam_height, self.pitch_deg, self.follow)
+        self._view_yaw = cam[3]
         request = {
-            "cam": [x, y, yaw],
+            "cam": list(cam),
             "cars": [[c.x, c.y, c.yaw, *c.colour, *CAR_LIVERIES.get(c.colour, c.colour)] for c in cars],
         }
         self._sock.sendall((json.dumps(request) + "\n").encode())

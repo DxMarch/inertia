@@ -48,6 +48,13 @@ cloudy sky. No buildings, grandstands or barrier walls are drawn.
   pin 4.6.3-stable) and runs on CPU
   through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
   starts under `xvfb-run`.
+- Cameras: the onboard camera the policy sees keeps the template's 100° horizontal FOV, 0.20 m
+  height and 8° downward pitch (320×240). `--chase-video` films our car with the replay's
+  broadcast chase cam, fitted to the GP1 replay on the Spielberg main straight from the road
+  edges' vanishing point and the car's wheel rows and width: about 97° horizontal FOV at
+  16:9, 0.32 m up, 13° down and 0.87 m behind the car. Its heading lags the car's through
+  corners. In the replay it also closes to about 0.7 m when the car brakes, which isn't
+  modelled.
 - The default NumPy renderer approximates the same look in about 25 ms. `Look.dataset()`
   keeps the flatter look of the garage dataset's Godot frames.
 
