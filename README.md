@@ -37,7 +37,7 @@ uv run python -m unittest  # unit tests in tests/
 | Path | Contents |
 | --- | --- |
 | `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
-| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`. |
+| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`, and `sim/` (local simulator extensions, development only). |
 | `docs/` | Our docs, listed below. |
 | `tests/` | Unit tests, laid out like `inertia/` (each folder needs an `__init__.py`). |
 
@@ -59,6 +59,7 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | [TRAINING.md](docs/TRAINING.md) | The dataset release, shards and split, and training compute (Modal or local GPU) |
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
+| [SIMULATOR.md](docs/SIMULATOR.md) | Our simulator extensions: procedural circuits, palettes, teacher, benchmarks |
 | [IDEAS.md](docs/IDEAS.md) | Candidate approaches and parked ideas (e.g. Godot-rendered training data) |
 
 ## Local simulator
@@ -79,7 +80,9 @@ the competition:
   Godot camera (see [DATA.md](docs/DATA.md#cameras)). It is 160×120 instead of
   320×240; we average Godot frames down 2× so the model input is always 160×120.
 - No pit stops, tyres or opponents; solo laps only.
-- Local lap times are not competition results. Portal practice is still the
+- Local lap times are not competition results.
+- [`inertia/sim`](docs/SIMULATOR.md) adds procedural circuits, Godot-like and
+  random palettes, a map-aware teacher and multi-circuit benchmarks on top. Portal practice is still the
   official check before each lock.
 
 The full simulator stays private because it holds the hidden tracks. Never add a folder named

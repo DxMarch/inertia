@@ -45,8 +45,9 @@ camera for the public circuits.
 **Cheaper steps first:**
 1. Ask the organizers to add the Godot camera for the public circuits to the
    public simulator.
-2. Repaint the local CPU renderer to look more like Godot: `pov.build_texture`
-   takes a `palette` (tarmac, grass, kerb and line colours, noise).
+2. Repaint the local CPU renderer to look more like Godot: started in
+   `inertia/sim/render.py` (estimated `godot-*` palettes, see
+   [SIMULATOR.md](SIMULATOR.md)); still to fit to dataset frames.
 3. Train on both renderers with colour, brightness and blur augmentation.
 
 ## Our own simulator
@@ -55,7 +56,11 @@ camera for the public circuits.
 one: pits, tyre wear and opponents for strategy tuning, a Godot-like camera, and
 randomised tracks to practise for the hidden circuits.
 
-**Why parked:** the public simulator covers solo laps, and a baseline driver
+**Started:** `inertia/sim/` adds randomised tracks, palettes and a map-aware
+teacher on top of the public simulator ([SIMULATOR.md](SIMULATOR.md)). Pits,
+tyres and opponents are still missing.
+
+**Why the rest is parked:** the public simulator covers solo laps, and a baseline driver
 comes first.
 
 **Revisit if:** strategy or traffic rules need testing we can't do locally, or
