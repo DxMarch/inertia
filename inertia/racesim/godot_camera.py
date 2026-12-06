@@ -39,7 +39,7 @@ LINE_WIDTH_M = 0.047  # fitted to the band's width in the dataset's onboard fram
 # value-noise frequency per texel). Gravel is ~2 cm stones; the road has the dataset's ~0.5 m blotches.
 GRAVEL_SPECKLE = (5.0, 0.6, 0.9)
 ROAD_MOTTLE = (12.0, 0.55, 0.12)
-SCENE_VERSION = 22  # bump when build_scene changes, to refresh cached scenes
+SCENE_VERSION = 24  # bump when build_scene changes, to refresh cached scenes
 # The dataset's onboard frames show grass right past the edge band, without the map's kerbs and
 # run-off (see docs/IDEAS.md).
 KERBS_AND_RUNOFF = False
@@ -85,12 +85,23 @@ class _Mesh:
             mean = (1 + self.speckle[1]) / 2
             red, green, blue = (min(255, round(v / mean)) for v in colour)
             colour = (red, green, blue)
-        # Godot lights a face by its winding: wind every quad the same way, as seen from above.
-        if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0:
-            a, b, c, d = a, d, c, b
-        for p in (a, b, c, a, c, d):
-            self.vertices.extend((float(p[0]), float(p[1]), float(p[2])))
-            self.colours.extend(colour)
+        # a->b and d->c run along the track. On the inside of a bend tighter than the strip's offset the
+        # inner one runs backwards and the quad folds over its neighbours: pin that edge to one point.
+        if (b[0] - a[0]) * (c[0] - d[0]) + (b[1] - a[1]) * (c[1] - d[1]) <= 0:
+            if math.dist(a[:2], b[:2]) < math.dist(c[:2], d[:2]):
+                b = a
+            else:
+                c = d
+        for tri in ((a, b, c), (a, c, d)):
+            p, q, r = tri
+            area = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+            if area == 0:
+                continue
+            if area > 0:  # Godot lights a face by its winding: wind every triangle the same way from above
+                q, r = r, q
+            for v in (p, q, r):
+                self.vertices.extend((float(v[0]), float(v[1]), float(v[2])))
+                self.colours.extend(colour)
 
     def as_json(self) -> dict:
         return {
