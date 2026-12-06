@@ -35,7 +35,7 @@ def tune(
     rng = np.random.default_rng(seed)
     lows, highs = _BOUNDS.T
     population = np.vstack((astuple(_INITIAL), rng.uniform(lows, highs, size=(population_size - 1, len(lows)))))
-    seen: dict[SpeedParams, float] = {}
+    seen: dict[SpeedParams, tuple[int, float]] = {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         for generation in range(generations):
             candidates = [SpeedParams(*map(float, row)) for row in population]
@@ -46,9 +46,16 @@ def tune(
             }
             for candidate, laps in pending.items():
                 results = [lap.result() for lap in laps]
-                seen[candidate] = sum(score for score, _ in results) / len(results)
+                invalid_laps = sum(not stats["valid"] for _, stats in results)
+                score = sum(lap_score for lap_score, _ in results) / len(results)
+                seen[candidate] = (invalid_laps, score)
                 by_track = dict(zip(tracks, (stats for _, stats in results), strict=True))
-                print(json.dumps({"params": asdict(candidate), "score": seen[candidate], "laps": by_track}), flush=True)
+                print(
+                    json.dumps(
+                        {"params": asdict(candidate), "invalid_laps": invalid_laps, "score": score, "laps": by_track}
+                    ),
+                    flush=True,
+                )
             elite = sorted(candidates, key=seen.__getitem__)[:2]
             parents = np.asarray([astuple(params) for params in elite])
             mutation = (highs - lows) * 0.2 / np.sqrt(generation + 1)
