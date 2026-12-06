@@ -37,11 +37,33 @@ uv run python -m unittest  # unit tests in tests/
 | Path | Contents |
 | --- | --- |
 | `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
-| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`. |
+| `inertia/` | Our code: `driver.py`, `perception/`, `racing_line/`, `strategy/`, `training/`. |
 | `docs/` | Our docs, listed below. |
 | `tests/` | Unit tests, laid out like `inertia/` (each folder needs an `__init__.py`). |
 
 Code adapted from the template starts with a comment linking the original file.
+`inertia/racing_line/tracks/` holds the public circuits' centrelines, copied
+unchanged from the pinned simulator.
+
+## Racing line (experiment)
+
+On the four public circuits the driver follows a precomputed racing line
+instead of steering from the camera alone (`inertia/racing_line/`):
+
+- **Line:** a minimum-curvature path inside the track edges (0.36 m margin) and a
+  speed profile from its curvature (5.6 m/s² lateral, 4.0 m/s² braking, 7.8 m/s cap).
+- **Where are we:** the observation has no position, so we track the pose on the
+  map: odometry from speed and our own steering, corrected every tick by fitting
+  the road seen by the camera to the map's road (an EKF over forward, lateral and yaw).
+- **Which circuit:** from `race_info['track_length_m']` when the runner calls
+  `choose_starting_tyre` (several grid offsets, and both Spielberg and Zandvoort,
+  whose lengths differ by 0.6%, are tried); otherwise every known map is tracked from
+  the start and the one that keeps matching the camera wins after a few seconds.
+- **Fallback:** on unknown circuits, before the circuit is identified, or when
+  the pose is too uncertain, `cv_planner` drives.
+
+This hardcodes the public circuits on purpose: rounds 1–4 run on them. Rounds 5
+and 6 fall back to the camera planner.
 
 The official runner imports `driver:Drive` and `inertia`
 directly from the repository root without installing anything, so there is no

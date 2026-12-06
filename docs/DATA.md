@@ -70,5 +70,22 @@ Baseline `driver:Drive` (`cv_planner` steering), `uv run gp-sim lap`, default se
 | Spa | 560 m | 127.0 s | 0 |
 | Zandvoort | 345 m | 78.9 s | 0 |
 
+Racing-line driver (`inertia/racing_line/`), same command, circuit identified from
+the camera (the first few seconds drive with `cv_planner`):
+
+| Circuit | Lap | Excursions | With `race_info` length |
+| --- | --- | --- | --- |
+| Spielberg | 51.1 s | 0 | 51.7 s |
+| Silverstone | 70.8 s | 0 | 71.4 s |
+| Spa | 82.0 s | 0 | 82.0 s |
+| Zandvoort | 54.9 s | 0 | 55.2 s |
+
+With the pose known exactly (not available to the driver) the same line laps in
+49.1, 67.2, 79.7 and 52.3 s. Valid on camera seeds 0–3, over three consecutive
+laps, and from starts up to 6 m behind the line. In the local simulator the
+grey road is narrower than the map (kerbs drawn inside the edge, and one mean
+width for the whole circuit), so the tracker fits the road centre and estimates
+that inset online. The Godot camera is untested.
+
 Portal practice attempts have a 130 s simulated cutoff, so a driver this slow
 barely completes a lap at Spa.
