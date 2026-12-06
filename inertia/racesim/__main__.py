@@ -1,9 +1,10 @@
 """Race our driver alone with tyres, pit stops, race rules and the server-style camera.
 
     uv run python -m inertia.racesim --track spielberg --policy . [--weights-dir DIR] [--laps 3]
-        [--qualifying-laps 1] [--video race.mp4] [--deadline-ms 0] [--renderer godot]
+        [--qualifying-laps 1] [--video race.mp4] [--chase-video chase.mp4] [--deadline-ms 0] [--renderer godot]
 
-Prints a JSON summary. `--video` writes our onboard frames at 20 fps. Opponents live on the
+Prints a JSON summary. `--video` writes our onboard frames at 20 fps;
+`--chase-video` films our car with the replay's chase cam (needs Godot). Opponents live on the
 race-bots branch.
 """
 
@@ -15,8 +16,11 @@ from pathlib import Path
 import cv2
 
 from inertia.racesim.base.circuits import EVENT_TRACKS, track_name
+from inertia.racesim.camera import CAR_COLOURS
+from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.policies import load_policy
 from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
+from inertia.racesim.track import RaceTrack
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,7 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--fixed-look", action="store_true", help="default colours instead of a random look")
     parser.add_argument("--video", type=Path, help="write the onboard camera to this .mp4")
+    parser.add_argument("--chase-video", type=Path, help="write the broadcast chase cam (Godot) to this .mp4")
     args = parser.parse_args(argv)
+    if args.video and args.chase_video and args.video.resolve() == args.chase_video.resolve():
+        parser.error("--video and --chase-video need different files")
     if args.qualifying_laps < 0 or args.qualifying_deadline_ms < 0:
         parser.error("qualifying laps and deadline must be nonnegative")
     if args.track_limit_penalty_threshold < 0 or args.track_limit_penalty_s < 0:
@@ -77,11 +84,30 @@ def main(argv: list[str] | None = None) -> int:
         if writer is not None:
             writer.write(frame[:, :, ::-1])
 
+    chase: GodotCamera | None = None
+    chase_writer = None
+    if args.chase_video:
+        chase = GodotCamera.chase(RaceTrack.load(config.track), CAR_COLOURS[0], seed=config.seed)
+        size = (chase.width, chase.height)
+        chase_writer = cv2.VideoWriter(str(args.chase_video), cv2.VideoWriter.fourcc(*"mp4v"), 20, size)
+        if not chase_writer.isOpened():
+            chase.close()
+            parser.error(f"cannot write {args.chase_video}")
+
+    def film(tick, car, pose) -> None:
+        if chase is not None and chase_writer is not None:
+            x, y, yaw = map(float, pose)
+            chase_writer.write(chase.render(x, y, yaw)[:, :, ::-1])
+
     try:
-        result = run_race(owner, config, qualifying_driver_factory=owner_factory, on_frame=record)
+        result = run_race(owner, config, qualifying_driver_factory=owner_factory, on_frame=record, on_tick=film)
     finally:
         if writer is not None:
             writer.release()
+        if chase_writer is not None:
+            chase_writer.release()
+        if chase is not None:
+            chase.close()
     print(json.dumps(result, sort_keys=True))
     return 0 if result["finished"] and result["scores"] else 1
 

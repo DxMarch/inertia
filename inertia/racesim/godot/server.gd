@@ -1,6 +1,6 @@
 # Render server for inertia.racesim: builds the circuit from a scene JSON written by
-# inertia/racesim/godot_camera.py, then renders one onboard frame per request over TCP.
-# Request: one JSON line {"cam": [x, y, yaw], "cars": [[x, y, yaw, paint_r, paint_g, paint_b, trim_r, trim_g, trim_b], ...]}.
+# inertia/racesim/godot_camera.py, then renders one frame per request over TCP.
+# Request: one JSON line {"cam": [x, y, z, yaw, pitch_down_deg], "cars": [[x, y, yaw, paint_r, paint_g, paint_b, trim_r, trim_g, trim_b], ...]}.
 # Reply: width*height*3 bytes of RGB. Sim coordinates (x, y, z up) map to Godot (x, z, -y).
 extends SceneTree
 
@@ -54,7 +54,7 @@ func _init():
 			if request == null or request.has("quit"):
 				quit()
 				return
-			_pose(request, float(scene["cam_height"]), float(scene["pitch_deg"]))
+			_pose(request)
 			await RenderingServer.frame_post_draw
 			var image := viewport.get_texture().get_image()
 			image.convert(Image.FORMAT_RGB8)
@@ -110,10 +110,10 @@ func _mesh(part):
 	node.material_override = material
 	world.add_child(node)
 
-func _pose(request, cam_height: float, pitch_deg: float):
+func _pose(request):
 	var cam: Array = request["cam"]
-	camera.position = _to_godot(cam[0], cam[1], cam_height)
-	camera.rotation = Vector3(deg_to_rad(-pitch_deg), cam[2] - PI / 2, 0)
+	camera.position = _to_godot(cam[0], cam[1], cam[2])
+	camera.rotation = Vector3(deg_to_rad(-cam[4]), cam[3] - PI / 2, 0)
 	var wanted: Array = request["cars"]
 	while cars.size() < wanted.size():
 		var car := OpenWheelCar.new()
