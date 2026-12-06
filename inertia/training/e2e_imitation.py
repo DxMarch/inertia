@@ -22,6 +22,9 @@ from inertia.perception.e2e_inputs import (
     state_input,
 )
 
+DEFAULT_EPOCHS = 20
+DEFAULT_BATCH_SIZE = 128
+
 
 class Policy(nn.Module):
     def __init__(self) -> None:
@@ -47,22 +50,32 @@ def read_split(root: Path, split: str) -> tuple[torch.Tensor, torch.Tensor, torc
     manifest = json.loads((root / "manifest.json").read_text())
     shard_names = manifest["split"][split]["shards"]
     shard_meta = {shard["path"]: shard for shard in manifest["shards"]}
-    count = sum(shard_meta[name]["frames"] for name in shard_names)
+    shards = tuple(
+        (root / "shards" / name, shard_meta[name]["renderer"], shard_meta[name]["frames"]) for name in shard_names
+    )
+    return read_shards(shards, split)
+
+
+def read_shards(
+    shards: tuple[tuple[Path, str, int], ...], label: str
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    count = sum(size for _, _, size in shards)
+    if not count:
+        raise ValueError(f"no {label} frames")
     frames = np.empty((count, 3, IMAGE_HEIGHT - SKY_ROWS, IMAGE_WIDTH), dtype=np.uint8)
     states = np.empty((len(frames), STATE_SIZE), dtype=np.float32)
     targets = np.empty((len(frames), 2), dtype=np.float32)
     godot = np.empty(len(frames), dtype=np.bool_)
     offset = 0
-    for name in shard_names:
-        info = shard_meta[name]
-        sl = slice(offset, offset + info["frames"])
-        with np.load(root / "shards" / name, allow_pickle=False) as data:
+    for path, renderer, size in shards:
+        sl = slice(offset, offset + size)
+        with np.load(path, allow_pickle=False) as data:
             frames[sl] = camera_input(data["frames"])
             states[sl] = state_input(data["speeds"], data["tyre_wear"], data["opponents_ahead"])
             targets[sl] = data["actions"] / np.array([STEERING_SCALE, SPEED_SCALE], dtype=np.float32)
-        godot[sl] = info["renderer"] == "godot"
-        offset += info["frames"]
-    print(f"loaded {split}: {len(frames)} frames ({godot.sum()} Godot)", flush=True)
+        godot[sl] = renderer == "godot"
+        offset += size
+    print(f"loaded {label}: {len(frames)} frames ({godot.sum()} Godot)", flush=True)
     return torch.from_numpy(frames), torch.from_numpy(states), torch.from_numpy(targets), torch.from_numpy(godot)
 
 
@@ -109,15 +122,22 @@ def evaluate(
     return metrics
 
 
-def train(root: Path, output: Path, epochs: int, batch_size: int, seed: int, device_name: str) -> None:
+def fit(
+    frames: torch.Tensor,
+    states: torch.Tensor,
+    targets: torch.Tensor,
+    *,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+    device: torch.device,
+) -> Policy:
     if epochs < 1 or batch_size < 1:
         raise ValueError("epochs and batch size must be positive")
     torch.manual_seed(seed)
     torch.set_num_threads(4)
-    device = torch.device(device_name)
     model = Policy().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
-    frames, states, targets, _ = read_split(root, "train")
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, epochs, eta_min=0.00005)
     for epoch in range(epochs):
         loss_total = torch.zeros((), device=device)
@@ -133,11 +153,22 @@ def train(root: Path, output: Path, epochs: int, batch_size: int, seed: int, dev
         scheduler.step()
         print(f"epoch {epoch + 1}/{epochs}: loss={loss_total.item() / len(frames):.5f}", flush=True)
 
+    return model
+
+
+def export(model: Policy, output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    torch.jit.script(model.cpu().eval()).save(str(output / WEIGHTS_FILE))
+
+
+def train(root: Path, output: Path, epochs: int, batch_size: int, seed: int, device_name: str) -> None:
+    device = torch.device(device_name)
+    frames, states, targets, _ = read_split(root, "train")
+    model = fit(frames, states, targets, epochs=epochs, batch_size=batch_size, seed=seed, device=device)
     del frames, states, targets
     metrics = evaluate(model, read_split(root, "test"), batch_size, device)
     print(json.dumps(metrics, indent=2), flush=True)
-    output.mkdir(parents=True, exist_ok=True)
-    torch.jit.script(model.cpu().eval()).save(str(output / WEIGHTS_FILE))
+    export(model, output)
     (output / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
 
 
@@ -145,8 +176,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=Path("data/gp-dataset"))
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--epochs", type=int, default=20)
-    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
