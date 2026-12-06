@@ -10,6 +10,7 @@ from inertia.racesim.race import (
     Car,
     RaceConfig,
     _advance,
+    _apply,
     _QualifyingLaps,
     _results,
     race_info,
@@ -66,6 +67,9 @@ class SportingRulesTest(unittest.TestCase):
         result = _results(car, self.track.length_m, config, 33.0)
         self.assertEqual(result["race_time_s"], 30.0)
         self.assertEqual(result["adjusted_race_time_s"], 35.0)
+        self.assertEqual(
+            result["penalties"], [{"tick": 120, "time_s": 6.0, "reason": "track_limits", "penalty_s": 5.0}]
+        )
 
     def statuses(self, car, config, laps, request):
         length = self.track.length_m
@@ -114,6 +118,83 @@ class SportingRulesTest(unittest.TestCase):
         self.assertEqual((car.strikes, car.retired), (4, None))
         self.move(car, 9, False, 9.0, config, wall=True)
         self.assertEqual((car.strikes, car.wall_strikes, car.retired), (5, 1, "black_flag"))
+        result = _results(car, self.track.length_m, config, 9.0)
+        self.assertEqual((result["track_limit_strikes"], result["wall_strikes"]), (4, 1))
+
+    def test_third_isolated_late_reply_retires_without_applying_late_actions(self):
+        config = RaceConfig(deadline_ms=50.0)
+        car = Car(0, (0, 0, 0), "medium")
+        on_time = Action(0.1, 2.0)
+        late = Action(0.2, 3.0, pit_request=True, pit_compound="hard")
+        for tick in range(6):
+            missed = tick % 2 == 1
+            car.latencies.append(51.0 if missed else 50.0)
+            _apply(car, late if missed else on_time, config, tick, tick / 20.0)
+            self.assertEqual(car.consecutive_late_replies, int(missed))
+            self.assertFalse(car.pit_requested)
+            self.assertIsNone(car.pit_compound)
+            if tick < 5:
+                self.assertIsNone(car.retired)
+                self.assertEqual(car.control, (0.1, 2.0))
+
+        result = _results(car, self.track.length_m, config, 0.25)
+        self.assertEqual((result["retired"], result["retired_reason"]), ("timeout", "timeout"))
+        self.assertEqual((result["late_replies"], result["missed_deadlines"]), (3, 3))
+        self.assertEqual(
+            result["late_reply_events"],
+            [{"tick": tick, "time_s": tick / 20.0, "elapsed_ms": 51.0, "limit_ms": 50.0} for tick in (1, 3, 5)],
+        )
+
+    def test_two_consecutive_late_replies_retire(self):
+        config = RaceConfig(deadline_ms=50.0)
+        car = Car(0, (0, 0, 0), "medium")
+        for tick in range(2):
+            car.latencies.append(51.0)
+            _apply(car, Action(0.0, 0.0), config, tick, tick / 20.0)
+            self.assertEqual(car.retired, None if tick == 0 else "timeout")
+        self.assertEqual((car.late_replies, car.consecutive_late_replies), (2, 2))
+
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_stationary_car_retires_at_twenty_seconds_as_dnf(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+        result = run_race(lambda obs: Action(0.0, 0.0), RaceConfig(cutoff_s=20.5))
+        self.assertEqual(result["retired_reason"], "stalled")
+        self.assertEqual(result["sim_time_s"], 20.0)
+        self.assertFalse(result["finished"])
+        self.assertFalse(result["scores"])
+        self.assertEqual(result["strikes"], 0)
+
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_speed_above_threshold_resets_stall_timer(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        def move_once(car, pose, agent, track, config, now):
+            _advance(car, pose, agent, track, config, now)
+            agent.state[3] = 0.3 if now == 0.08 else 0.0
+
+        with patch("inertia.racesim.race._advance", side_effect=move_once):
+            result = run_race(lambda obs: Action(0.0, 0.0), RaceConfig(stall_timeout_s=0.1, cutoff_s=0.25))
+        self.assertEqual(result["retired_reason"], "stalled")
+        self.assertEqual(result["sim_time_s"], 0.18)
+
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_serving_a_pit_stop_resets_stall_timer(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        def serve_then_leave(tick, car, pose):
+            if tick == 1:
+                car.pit_status = "serving"
+                car.serve_until = 1.0
+            elif tick == 5:
+                car.pit_status = "complete"
+
+        result = run_race(
+            lambda obs: Action(0.0, 0.0),
+            RaceConfig(stall_timeout_s=0.1, cutoff_s=0.4),
+            on_tick=serve_then_leave,
+        )
+        self.assertEqual(result["retired_reason"], "stalled")
+        self.assertEqual(result["sim_time_s"], 0.35)
 
     @patch("inertia.racesim.race.RaceCamera")
     @patch("inertia.racesim.race.time")

@@ -8,7 +8,8 @@ live on the race-bots branch. What is modelled, and how closely (see docs/RACESI
   * Pit stops, as the server runs them (`pit.py`): inside the pit window a request starts at the
     approach station; the driver steers at a 2.17 m/s cap, then the server drives the car into the
     lane, stops it 2 s for fresh tyres and merges it back.
-  * Latency: every drive() call is timed; with a deadline set, the first slower action retires the car.
+  * Latency: every drive() call is timed; up to two isolated late replies are tolerated in a race.
+  * Stalling: 20 s below 0.25 m/s outside server-driven pit phases retires the car.
   * Strikes: track-limit excursions and wall hits; `max_strikes` (5) means a black flag.
   * Sporting penalties: the third track-limit excursion adds time to the race classification.
   * Qualifying: optional solo timed laps before the race, where a breach invalidates the lap.
@@ -65,7 +66,7 @@ class RaceConfig:
     track_degradation: float = 1.0
     track_abrasion: float = 1.0
     pit_window: tuple[int, int] = (2, 9)
-    deadline_ms: float = 0.0  # retire on the first slower action, as the server does; 0 = off (local CPU != H100)
+    deadline_ms: float = 0.0  # 0 = off (local CPU != H100)
     warn_ms: float = 25.0  # the organizers' advice: keep every step under this
     max_strikes: int = 5  # track limits plus wall hits; reaching it is a black flag
     cutoff_s: float | None = None
@@ -76,11 +77,28 @@ class RaceConfig:
     qualifying_deadline_ms: float = QUALIFYING_DEADLINE_MS
     track_limit_penalty_threshold: int = 3  # 0 = off
     track_limit_penalty_s: float = 5.0  # local approximation; organizers do not publish an amount
+    max_isolated_late_replies: int = 2
+    stall_speed_mps: float = 0.25
+    stall_timeout_s: float = 20.0
 
 
 class _TimedLap(TypedDict):
     time_s: float
     valid: bool
+
+
+class _LateReply(TypedDict):
+    tick: int
+    time_s: float
+    elapsed_ms: float
+    limit_ms: float
+
+
+class _Penalty(TypedDict):
+    tick: int
+    time_s: float
+    reason: str
+    penalty_s: float
 
 
 @dataclass
@@ -131,9 +149,12 @@ class Car:
     act: Callable[[Observation], Any] | None = None
     history: FrameHistory = field(default_factory=FrameHistory)
     latencies: list[float] = field(default_factory=list)
-    missed: int = 0
+    late_replies: int = 0
+    consecutive_late_replies: int = 0
+    late_reply_events: list[_LateReply] = field(default_factory=list)
     qualifying: _QualifyingLaps | None = None
     penalty_s: float = 0.0
+    penalties: list[_Penalty] = field(default_factory=list)
 
     def lap(self, length: float) -> int:
         return max(1, int(math.floor(self.travelled / length)) + 1)
@@ -165,11 +186,19 @@ def _act(car: Car, observation: Observation) -> Action:
     return action
 
 
-def _apply(car: Car, action: Action, config: RaceConfig) -> None:
+def _apply(car: Car, action: Action, config: RaceConfig, tick: int, now: float) -> None:
     if config.deadline_ms and car.latencies[-1] > config.deadline_ms:
-        car.missed += 1
-        _retire(car, "deadline", config)
+        car.late_replies += 1
+        car.consecutive_late_replies += 1
+        car.late_reply_events.append(
+            {"tick": tick, "time_s": now, "elapsed_ms": car.latencies[-1], "limit_ms": config.deadline_ms}
+        )
+        if car.qualifying is not None:
+            _retire(car, "deadline", config)
+        elif car.consecutive_late_replies >= 2 or car.late_replies > config.max_isolated_late_replies:
+            _retire(car, "timeout", config)
         return
+    car.consecutive_late_replies = 0
     car.control = (action.steering_rad, min(action.target_speed_mps, 8.0))
     if action.pit_request and car.qualifying is None:  # a request stays queued until the stop is served
         car.pit_requested = True
@@ -203,7 +232,7 @@ def run_race(
             "laps": solo.qualifying.laps,
             "best_lap_s": solo.qualifying.best_time,
             "retired": solo.retired,
-            "missed_deadlines": solo.missed,
+            "missed_deadlines": solo.late_replies,
             "latency_ms": _latency(solo.latencies),
         }
     car = _make_car(driver, race_info(config, track))
@@ -250,6 +279,7 @@ def _run_session(car: Car, config: RaceConfig, track: RaceTrack, look: Look, *, 
     interval = round(1 / (PHYSICS_DT * CONTROL_HZ))
     cutoff = config.cutoff_s or config.laps * length / 2.0 + 60
     t = 0.0
+    low_speed_steps = 0
     try:
         state, _ = env.reset(seed=config.seed, options={"poses": np.array([g.point_at(car.travelled, 0.0)])})
         car.station = g.project(*_pose(state)[:2]).s_m
@@ -263,26 +293,36 @@ def _run_session(car: Car, config: RaceConfig, track: RaceTrack, look: Look, *, 
                 if on_tick is not None:
                     on_tick(tick, car, pose)
                 action = _act(car, observation)
-                _apply(car, action, config)
+                _apply(car, action, config, tick, t)
                 if on_frame is not None:
                     on_frame(tick, frame, observation, action)
             steer, target = car.control
             if car.pit_status == "approach":
                 target = min(target, APPROACH_SPEED_MPS)
-            if car.pit_status in SERVER_PHASES or car.retired:
+            server_driven = car.pit_status in SERVER_PHASES
+            if server_driven or car.retired:
                 steer, target = 0.0, 0.0
             if car.retired:
                 agent.state[[2, 3, 5, 6]] = 0.0
             grip = _grip_at_wear(DEFAULT_COMPOUND_SPECS[car.compound], car.wear) * (1 - 0.3 * car.damage)
             agent.params = dict(base_params, mu=base_params["mu"] * grip)
-            if car.pit_status in SERVER_PHASES and not car.retired:
+            if server_driven and not car.retired:
                 _pit_lane(car, agent, track, t, PHYSICS_DT)
             state, _, _, _, _ = env.step(np.array([[steer, target]]))
-            _advance(car, _pose(state), agent, track, config, t + PHYSICS_DT)
+            now = (step + 1) * PHYSICS_DT
+            _advance(car, _pose(state), agent, track, config, now)
             if car.retired is None and car.finished_at is None and car.travelled >= config.laps * length:
-                car.finished_at = t + PHYSICS_DT
+                car.finished_at = now
             if car.finished_at is not None or car.retired:
                 break
+            if car.qualifying is None:
+                if server_driven or car.pit_status in SERVER_PHASES or abs(agent.state[3]) >= config.stall_speed_mps:
+                    low_speed_steps = 0
+                else:
+                    low_speed_steps += 1
+                    if low_speed_steps * PHYSICS_DT >= config.stall_timeout_s:
+                        _retire(car, "stalled", config)
+                        return now
     finally:
         env.close()
         if isinstance(camera, GodotCamera):
@@ -342,10 +382,18 @@ def _strike(car: Car, config: RaceConfig) -> None:
         _retire(car, "black_flag", config)
 
 
-def _track_limit_strike(car: Car, config: RaceConfig) -> None:
+def _track_limit_strike(car: Car, config: RaceConfig, now: float) -> None:
     _strike(car, config)
     if config.track_limit_penalty_threshold == car.strikes - car.wall_strikes:
         car.penalty_s = config.track_limit_penalty_s
+        car.penalties.append(
+            {
+                "tick": math.floor(round(now * CONTROL_HZ, 9)),
+                "time_s": now,
+                "reason": "track_limits",
+                "penalty_s": config.track_limit_penalty_s,
+            }
+        )
 
 
 def _pit_lane(car: Car, agent, track: RaceTrack, now: float, dt: float) -> None:
@@ -417,7 +465,7 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
         agent.in_collision = False
         return
     if outside and not car.off_track:
-        _track_limit_strike(car, config)
+        _track_limit_strike(car, config, now)
     car.off_track = outside
     lane = pit_lane(track)
 
@@ -490,6 +538,7 @@ def _results(me: Car, length: float, config: RaceConfig, t: float) -> dict[str, 
         "finished": me.finished_at is not None,
         "race_time_s": round(me.finished_at, 2) if me.finished_at else None,
         "penalty_s": me.penalty_s,
+        "penalties": me.penalties,
         "adjusted_race_time_s": round(me.finished_at + me.penalty_s, 2) if me.finished_at is not None else None,
         "sim_time_s": round(t, 2),
         "laps_completed": round(max(0.0, me.travelled) / length, 2),
@@ -501,9 +550,12 @@ def _results(me: Car, length: float, config: RaceConfig, t: float) -> dict[str, 
         "track_limit_strikes": me.strikes - me.wall_strikes,
         "wall_strikes": me.wall_strikes,
         "retired": me.retired,
+        "retired_reason": me.retired,
         "final_tyre_wear": round(float(me.wear), 3),
         "latency_ms": _latency(me.latencies),
         "steps_over_warn_ms": sum(v > config.warn_ms for v in me.latencies),
         "steps_over_50ms": sum(v > 50.0 for v in me.latencies),
-        "missed_deadlines": me.missed,
+        "missed_deadlines": me.late_replies,
+        "late_replies": me.late_replies,
+        "late_reply_events": me.late_reply_events,
     }

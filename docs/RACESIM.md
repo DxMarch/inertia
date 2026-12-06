@@ -90,22 +90,29 @@ single session, not the portal's Q1/Q2/Q3 format.
 
 The [participant tutorial](https://cognition-grand-prix.vercel.app/tutorial#step-format)
 says “qualifying breach invalidates lap; 3 race breaches incur a penalty.” The
-organizers' GP1 rerun report separately described a black flag after five strikes
-for track limits or collisions, including contact with a retired car. The sim
-treats these as distinct sanctions:
+solo sim applies the GP2 rerun's race rules as follows:
 
 - **Time penalty:** the third track-limit excursion adds one time penalty to the
   finish time used for classification. The tutorial does not specify the sanction
   type or duration, so **5 seconds is a simulator assumption**, not a server rule.
   Change it with `--track-limit-penalty-s` or set a different threshold with
   `--track-limit-penalty-threshold` (0 disables it). Results give both raw
-  `race_time_s` and `adjusted_race_time_s`, plus `penalty_s`.
+  `race_time_s` and `adjusted_race_time_s`, plus `penalty_s` and individual
+  `penalties` with their tick, race time, reason and duration.
 - **Black flag:** every track-limit excursion (all four wheels past the white
   line) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the
-  car, regardless of any time penalty. Contact strikes need other cars (race-bots branch).
-- **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
-  Local timing isn't the race's hardware, so it is off by default; the summary always counts
-  steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
+  car on the combined count. Results also report `track_limit_strikes` and `wall_strikes`
+  separately.
+- **Deadline:** enable the GP2 50 ms reply limit with `--deadline-ms 50`. Late actions
+  are discarded. Up to two isolated misses are allowed; two back-to-back misses
+  or a third miss retire the car as `timeout`. Local timing is off by default.
+  Results include `late_replies` and `late_reply_events` (tick, race time, measured
+  duration and limit); the summary always counts steps over 25 ms
+  (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
+- **Stall:** staying below 0.25 m/s for 20 seconds of race time causes a DNF
+  (`retired_reason: "stalled"`), not a black flag. Reaching 0.25 m/s or entering a
+  server-driven pit phase resets the timer.
+
 ## Approximations
 
 The organizers' race simulator is private, so these are our guesses, to be checked
