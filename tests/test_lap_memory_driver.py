@@ -15,13 +15,13 @@ _FRAME = np.zeros((120, 160, 3), dtype=np.uint8)
 _SITUATION = RaceSituation(1, 1, 3, None, None, 1.0, False, "not_required", False, False)
 
 
-def observation(tick, lap, *, strikes=0, pit_status="not_required"):
+def observation(tick, lap, *, strikes=0, pit_status="not_required", pit_requested=False):
     return Observation(
         _FRAME,
         5.0,
         tick,
         "race",
-        situation=replace(_SITUATION, lap=lap, pit_status=pit_status),
+        situation=replace(_SITUATION, lap=lap, pit_status=pit_status, pit_requested=pit_requested),
         car_state=CarState(track_limit_strikes=strikes),
     )
 
@@ -64,11 +64,24 @@ class LapMemoryDriverTest(unittest.TestCase):
         self.assertLess(memory.drive(observation(280, 3)).target_speed_mps, live.target_speed_mps)
 
     @patch("inertia.learned_driver.Perception")
+    def test_records_and_uses_profile_while_mandatory_stop_is_pending(self, model):
+        memory, learned = Driver(), LearnedDriver()
+        memory.load(Path("weights"))
+        learned.load(Path("weights"))
+        model.return_value.predict.return_value = (0.0, 0.0)
+        for tick in range(160):
+            first_lap = observation(tick, 1, pit_status="pending")
+            self.assertEqual(memory.drive(first_lap), learned.drive(first_lap))
+        second_lap = observation(160, 2, pit_status="pending")
+        self.assertGreater(memory.drive(second_lap).target_speed_mps, learned.drive(second_lap).target_speed_mps)
+
+    @patch("inertia.learned_driver.Perception")
     def test_pitting_recovery_gap_and_reset_use_live_control(self, model):
         model.return_value.predict.return_value = (0.0, 0.0)
         for disrupted in (
             observation(161, 2, strikes=1),
             observation(161, 2, pit_status="serving"),
+            observation(161, 2, pit_status="pending", pit_requested=True),
             observation(162, 2),
         ):
             with self.subTest(tick=disrupted.tick, situation=disrupted.situation):

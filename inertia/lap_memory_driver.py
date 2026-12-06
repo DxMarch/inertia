@@ -121,7 +121,7 @@ class Driver(LearnedDriver):
             or recovering
             or recovery
             or situation.pit_requested
-            or situation.pit_status not in ("not_required", "complete")
+            or situation.pit_status not in ("not_required", "pending", "complete")
             or (previous is not None and (not contiguous or prior is None))
         ):
             self._recording = False
