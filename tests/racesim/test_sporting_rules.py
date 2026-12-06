@@ -122,6 +122,24 @@ class SportingRulesTest(unittest.TestCase):
             rows[1]["late_reply_events"], [{"tick": 405, "time_s": 20.25, "elapsed_ms": 52.0, "limit_ms": 50.0}]
         )
 
+    def test_pileup_fault_uses_speed_before_the_first_impact(self):
+        config = RaceConfig()
+        cars = [Car(i, (0, 0, 0), "medium") for i in range(3)]
+        front, middle, rear = cars
+        params = {"length": 0.58, "width": 0.31}
+        agents = []
+        for car, x, speed in zip(cars, (1.0, 0.5, 0.0), (0.0, 0.3, 0.31), strict=True):
+            car.travelled = x
+            agents.append(SimpleNamespace(state=np.array([x, 0.0, 0.0, speed, 0.0, 0.0, 0.0]), params=params))
+
+        _contacts(cars, agents, config, 6.0, self.track.length_m)
+
+        self.assertEqual(front.contacts[0]["reason"], "stopped_car")
+        self.assertLess(agents[middle.index].state[3], config.stall_speed_mps)
+        self.assertEqual((rear.contact_strikes, rear.penalty_s), (1, 5.0))
+        self.assertEqual(rear.contacts[0]["reason"], "at_fault_contact")
+        self.assertEqual((middle.contact_strikes, middle.penalty_s), (0, 0.0))
+
     def test_off_track_invalidates_current_lap_but_not_next_clean_lap(self):
         car = Car(0, (0, 0, 0), "medium", qualifying=_QualifyingLaps())
         config = RaceConfig(max_strikes=1)
@@ -199,6 +217,18 @@ class SportingRulesTest(unittest.TestCase):
             _apply(car, Action(0.0, 0.0), config, tick, tick / 20.0)
             self.assertEqual(car.retired, None if tick == 0 else "timeout")
         self.assertEqual((car.late_replies, car.consecutive_late_replies), (2, 2))
+
+    @patch("inertia.racesim.race.RaceCamera")
+    @patch("inertia.racesim.race.time")
+    def test_countdown_misses_do_not_count_toward_the_race_deadline(self, clock, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+        elapsed = (0.051, 0.051, 0.051, 0.0, 0.051)
+        clock.perf_counter.side_effect = (stamp for i, latency in enumerate(elapsed) for stamp in (i, i + latency))
+        config = RaceConfig(opponents=0, deadline_ms=50.0, cutoff_s=0.11, start_light_count=1, start_hold_s=(0.1, 0.1))
+        result = run_race(lambda obs: Action(0.0, 0.0), config)
+        self.assertIsNone(result["retired_reason"])
+        self.assertEqual(result["late_replies"], 2)
+        self.assertEqual([event["tick"] for event in result["late_reply_events"]], [0, 2])
 
     @patch("inertia.racesim.race.RaceCamera")
     def test_stationary_car_retires_at_twenty_seconds_as_dnf(self, camera):

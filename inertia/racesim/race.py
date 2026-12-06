@@ -251,6 +251,8 @@ def _act(car: Car, observation: Observation) -> Action:
 
 def _apply(car: Car, action: Action, config: RaceConfig, tick: int, now: float) -> None:
     if config.deadline_ms and car.latencies[-1] > config.deadline_ms:
+        if tick < 0:  # standing-start countdown; drop the action without a race miss
+            return
         car.late_replies += 1
         car.consecutive_late_replies += 1
         car.late_reply_events.append(
@@ -801,14 +803,22 @@ def _sl(g, x: float, y: float, segment: int) -> tuple[float, float]:
 
 
 def _contact_fault(
-    car: Car, other: Car, me, them, c_a: float, c_b: float, config: RaceConfig, now: float, length: float
+    car: Car,
+    other: Car,
+    speed_a: float,
+    speed_b: float,
+    c_a: float,
+    c_b: float,
+    config: RaceConfig,
+    now: float,
+    length: float,
 ) -> tuple[Car | None, str]:
     if now < config.contact_grace_s and min(car.lap(length), other.lap(length)) == 1:
         return None, "lap1_grace"
     first, second = (car, other) if car.index < other.index else (other, car)
     if now <= first.last_counted_contact.get(second.index, -math.inf) + config.contact_repeat_window_s:
         return None, "repeat_contact"
-    if min(abs(me[3]), abs(them[3])) < config.stall_speed_mps:
+    if min(speed_a, speed_b) < config.stall_speed_mps:
         return None, "stopped_car"
 
     fault = None
@@ -826,8 +836,12 @@ def _contact_fault(
 
 
 def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: float) -> None:
-    """Resolve impacts between on-track cars and adjudicate each pair using pre-impact motion."""
+    """Resolve impacts between on-track cars and judge fault using motion before any impact this tick."""
     bodies = [car for car in cars if _on_track(car)]
+    pre_impact = {}
+    for car in bodies:
+        state = agents[car.index].state
+        pre_impact[car.index] = abs(state[3]), _velocity(state)
     for a, car in enumerate(bodies):
         for other in bodies[a + 1 :]:
             if not (_on_track(car) and _on_track(other)):
@@ -839,17 +853,19 @@ def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: f
                 continue
             (nx, ny), depth = hit  # normal from car to other
             v_me, v_them = _velocity(me), _velocity(them)
-            c_a = float(v_me[0] * nx + v_me[1] * ny)
-            c_b = float(-v_them[0] * nx - v_them[1] * ny)
+            closing = float(v_me[0] * nx + v_me[1] * ny) + float(-v_them[0] * nx - v_them[1] * ny)
             wall_reset = now in (car.last_wall_hit, other.last_wall_hit)
             if not wall_reset:
-                fault, reason = _contact_fault(car, other, me, them, c_a, c_b, config, now, length)
+                speed_a, (vx_a, vy_a) = pre_impact[i]
+                speed_b, (vx_b, vy_b) = pre_impact[j]
+                c_a = float(vx_a * nx + vy_a * ny)
+                c_b = float(-vx_b * nx - vy_b * ny)
+                fault, reason = _contact_fault(car, other, speed_a, speed_b, c_a, c_b, config, now, length)
             share = (depth + 1e-3) / 2
             me[0] -= nx * share
             me[1] -= ny * share
             them[0] += nx * share
             them[1] += ny * share
-            closing = c_a + c_b
             if closing > 0:
                 impulse = (1 + RESTITUTION) * closing / 2
                 _set_speed(me, v_me[0] - impulse * nx, v_me[1] - impulse * ny)
