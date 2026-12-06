@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="inertia-racesim"
+
+[display]
+window/size/viewport_width=320
+window/size/viewport_height=240
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

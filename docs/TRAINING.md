@@ -110,7 +110,7 @@ uv run modal run inertia/training/train.py --name d1-all --all-tracks --dagger i
 
 ## Evaluation
 
-Evaluate offline on Zandvoort, then drive local laps with the public simulator
+Evaluate offline on Zandvoort, then drive local laps with our simulator
 (see the [README](../README.md#local-simulator)). Model input is always 160×120
 (Godot frames averaged down 2×), but the local renderer draws the track
 differently, so a model trained only on Godot frames may behave differently there
