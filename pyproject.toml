@@ -15,6 +15,7 @@ dependencies = [
 dev = [
     "ruff",
     "mypy",
+    "modal>=1.7.0",
 ]
 # Training only: never needed by the submitted policy at inference time.
 train = [

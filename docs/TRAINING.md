@@ -45,9 +45,30 @@ target speed m/s), `tyre_wear` (NaN when solo), `pit_requests`, `has_traffic`,
 
 ## Compute
 
-There is no team GPU: training runs on Modal. Training code lives in
-`inertia/training/` and must never be imported by race-time code. Install
-PyTorch with `uv sync --group train`.
+There is no team GPU: training runs on Modal. The hackathon credits are on one
+team member's personal Modal workspace, so jobs must run in that workspace.
+Training code lives in `inertia/training/` and must never be imported by
+race-time code. For local training, install PyTorch with `uv sync --group train`.
+
+Modal setup, once per machine:
+
+```sh
+uv sync                              # installs the Modal client (dev group)
+uv run modal setup                   # browser login
+uv run modal profile current         # must be the workspace with the credits
+```
+
+Upload the dataset to a Modal Volume once, so jobs don't re-upload 2.4 GB.
+It stays private to the workspace:
+
+```sh
+uv run modal volume create inertia-dataset
+uv run modal volume put inertia-dataset data/gp-dataset /gp-dataset
+uv run modal volume ls inertia-dataset /gp-dataset
+```
+
+Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
+How to launch a training job will be documented with the Modal app itself.
 
 Until the organizers release their public simulator, we can't drive laps
 locally: evaluate offline on Zandvoort and on track in portal practice.

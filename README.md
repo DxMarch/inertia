@@ -13,7 +13,7 @@ at commit `b03340c80fa4426d79a4a534d29c8717a916f951` (see its
 This project uses [uv](https://docs.astral.sh/uv/). From the repository root:
 
 ```sh
-uv sync                    # Python 3.12, numpy, plus ruff and mypy (dev group)
+uv sync                    # Python 3.12, numpy, plus ruff, mypy and Modal (dev group)
 uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
 uv run python -m participants.selftest
 ```
