@@ -39,8 +39,8 @@ jobs:
       # The weights we submit, pinned like a submission (see docs/MODELS.md).
       - name: Fetch weights
         env:
-          WEIGHTS_REPO: crawall/inertia
-          WEIGHTS_SHA: 23628870a05f8a31523b943f95de8df69623f9c3
+          WEIGHTS_REPO: brooom/inertia-weights
+          WEIGHTS_SHA: 89aaee2f22eaeb092bce0766aa339d083241f6d1
         run: |
           mkdir -p weights
           for f in inertia.weights.npz driver_config.json; do
