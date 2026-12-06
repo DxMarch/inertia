@@ -10,6 +10,7 @@ from inertia.racesim.race import (
     Car,
     RaceConfig,
     _advance,
+    _apply,
     _contacts,
     _QualifyingLaps,
     _results,
@@ -24,8 +25,8 @@ class SportingRulesTest(unittest.TestCase):
     def setUpClass(cls):
         cls.track = RaceTrack.load("Spielberg")
 
-    def move(self, car, station, outside, now, config):
-        agent = SimpleNamespace(state=np.zeros(7), params={}, in_collision=False)
+    def move(self, car, station, outside, now, config, wall=False):
+        agent = SimpleNamespace(state=np.zeros(7), params={}, in_collision=wall)
         pose = self.track.geometry.point_at(station)
         with patch("inertia.racesim.race.wheel_track_excesses", return_value=(float(outside), -1.0)):
             _advance(car, np.asarray(pose), agent, self.track, config, now)
@@ -68,22 +69,58 @@ class SportingRulesTest(unittest.TestCase):
             wall = SimpleNamespace(state=np.zeros(7), params={}, in_collision=True)
             with patch("inertia.racesim.race.wheel_track_excesses", return_value=(-1.0, -1.0)):
                 _advance(car, np.asarray(self.track.geometry.point_at(1.0)), wall, self.track, config, now)
-        self.assertEqual(car.contact_strikes, 2)
+        self.assertEqual(car.wall_strikes, 2)
+        self.assertEqual(car.contact_strikes, 0)
+        self.assertLess(abs(car.lateral), self.track.geometry.width_at(1.0)[0])
 
-    def test_gp1_penalties_two_contacts_and_three_track_limits_disqualify(self):
+    def test_contact_strikes_do_not_count_toward_track_and_wall_black_flag(self):
         config = RaceConfig()
         car, other = Car(0, (0, 0, 0), "medium"), Car(1, (0, 0, 0), "medium")
         params = {"length": 0.58, "width": 0.31}
-        for now in (1.0, 5.0):  # two separate touches, more than CONTACT_GAP_S apart
+        length = self.track.length_m
+        for now in (5.0, 11.0):
             agents = [SimpleNamespace(state=np.zeros(7), params=params) for _ in range(2)]
             agents[1].state[0] = 0.3
-            _contacts([car, other], agents, config, now)
+            agents[0].state[3], agents[1].state[3] = 3.0, 2.0
+            _contacts([car, other], agents, config, now, length)
         self.assertEqual((car.contact_strikes, car.penalty_s), (2, 10.0))
-        for i, outside in enumerate((True, False, True, False), 10):
+        for i, outside in enumerate((True, False, True, False, True, False), 12):
             self.move(car, i, outside, float(i), config)
-        self.assertEqual((car.strikes, car.penalty_s, car.retired), (4, 10.0, None))
-        self.move(car, 15, True, 15.0, config)  # third track-limit breach: +5 s and the fifth strike
+        self.move(car, 18, False, 18.0, config, wall=True)
+        self.assertEqual((car.strikes, car.penalty_s, car.retired), (4, 15.0, None))
+        car.latencies.append(51.0)
+        other.latencies.append(52.0)
+        deadline_config = RaceConfig(deadline_ms=50.0)
+        _apply(car, Action(0.0, 0.0), deadline_config, 390, 19.5)
+        self.move(car, 20, False, 20.0, config, wall=True)
         self.assertEqual((car.strikes, car.penalty_s, car.retired), (5, 15.0, "black_flag"))
+        _apply(other, Action(0.0, 0.0), deadline_config, 405, 20.25)
+        result = _results([car, other], 0, length, config, 21.0)
+        rows = {row["car"]: row for row in result["classification"]}
+        fields = (
+            "contact_strikes",
+            "wall_strikes",
+            "track_limit_strikes",
+            "penalty_s",
+            "contacts",
+            "penalties",
+            "late_replies",
+            "late_reply_events",
+            "retired_reason",
+        )
+        self.assertEqual({key: result[key] for key in fields}, {key: rows[0][key] for key in fields})
+        self.assertEqual([rows[0][key] for key in fields[:4]], [2, 2, 3, 15.0])
+        self.assertEqual(len(rows[0]["contacts"]), 2)
+        self.assertEqual(
+            [entry["reason"] for entry in rows[0]["penalties"]], ["at_fault_contact"] * 2 + ["track_limits"]
+        )
+        self.assertEqual(
+            result["late_reply_events"], [{"tick": 390, "time_s": 19.5, "elapsed_ms": 51.0, "limit_ms": 50.0}]
+        )
+        self.assertEqual(rows[1]["late_replies"], 1)
+        self.assertEqual(
+            rows[1]["late_reply_events"], [{"tick": 405, "time_s": 20.25, "elapsed_ms": 52.0, "limit_ms": 50.0}]
+        )
 
     def test_off_track_invalidates_current_lap_but_not_next_clean_lap(self):
         car = Car(0, (0, 0, 0), "medium", qualifying=_QualifyingLaps())
@@ -110,8 +147,11 @@ class SportingRulesTest(unittest.TestCase):
         self.assertEqual(result["position"], 2)
         self.assertEqual(result["race_time_s"], 30.0)
         self.assertEqual(result["adjusted_race_time_s"], 35.0)
+        self.assertEqual(
+            result["penalties"], [{"tick": 120, "time_s": 6.0, "reason": "track_limits", "penalty_s": 5.0}]
+        )
 
-    def test_mixed_fifth_strike_black_flags_even_when_other_car_is_retired(self):
+    def test_retired_car_cannot_trigger_a_fifth_strike(self):
         for keep_retired in (False, True):
             with self.subTest(keep_retired=keep_retired):
                 config = RaceConfig(keep_retired=keep_retired)
@@ -121,11 +161,86 @@ class SportingRulesTest(unittest.TestCase):
                     self.move(car, i, i % 2 == 1, float(i), config)
                 _retire(other, "deadline", config)
                 agents = [SimpleNamespace(state=np.zeros(7), params={"length": 0.58, "width": 0.31}) for _ in range(2)]
-                _contacts([car, other], agents, config, 10.0)
-                self.assertEqual(car.strikes, 4 + keep_retired)
-                self.assertEqual(car.contact_strikes, int(keep_retired))
-                self.assertEqual(car.retired, "black_flag" if keep_retired else None)
+                _contacts([car, other], agents, config, 10.0, self.track.length_m)
+                self.assertEqual(car.strikes, 4)
+                self.assertEqual(car.contact_strikes, 0)
+                self.assertIsNone(car.retired)
                 self.assertEqual(other.strikes, 0)
+
+    def test_third_isolated_late_reply_retires_without_applying_late_actions(self):
+        config = RaceConfig(deadline_ms=50.0)
+        car = Car(0, (0, 0, 0), "medium")
+        on_time = Action(0.1, 2.0)
+        late = Action(0.2, 3.0, pit_request=True, pit_compound="hard")
+        for tick in range(6):
+            missed = tick % 2 == 1
+            car.latencies.append(51.0 if missed else 50.0)
+            _apply(car, late if missed else on_time, config, tick, tick / 20.0)
+            self.assertEqual(car.consecutive_late_replies, int(missed))
+            self.assertFalse(car.pit_requested)
+            self.assertIsNone(car.pit_compound)
+            if tick < 5:
+                self.assertIsNone(car.retired)
+                self.assertEqual(car.control, (0.1, 2.0))
+
+        result = _results([car], 0, self.track.length_m, config, 0.25)
+        self.assertEqual((result["retired"], result["retired_reason"]), ("timeout", "timeout"))
+        self.assertEqual((result["late_replies"], result["missed_deadlines"]), (3, 3))
+        self.assertEqual(
+            result["late_reply_events"],
+            [{"tick": tick, "time_s": tick / 20.0, "elapsed_ms": 51.0, "limit_ms": 50.0} for tick in (1, 3, 5)],
+        )
+
+    def test_two_consecutive_late_replies_retire(self):
+        config = RaceConfig(deadline_ms=50.0)
+        car = Car(0, (0, 0, 0), "medium")
+        for tick in range(2):
+            car.latencies.append(51.0)
+            _apply(car, Action(0.0, 0.0), config, tick, tick / 20.0)
+            self.assertEqual(car.retired, None if tick == 0 else "timeout")
+        self.assertEqual((car.late_replies, car.consecutive_late_replies), (2, 2))
+
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_stationary_car_retires_at_twenty_seconds_as_dnf(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+        result = run_race(lambda obs: Action(0.0, 0.0), RaceConfig(opponents=0, cutoff_s=20.5))
+        self.assertEqual(result["retired_reason"], "stalled")
+        self.assertEqual(result["sim_time_s"], 20.0)
+        self.assertFalse(result["finished"])
+        self.assertFalse(result["scores"])
+        self.assertEqual(result["strikes"], 0)
+
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_speed_above_threshold_resets_stall_timer(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        def move_once(car, pose, agent, track, config, now):
+            _advance(car, pose, agent, track, config, now)
+            agent.state[3] = 0.3 if now == 0.08 else 0.0
+
+        with patch("inertia.racesim.race._advance", side_effect=move_once):
+            result = run_race(lambda obs: Action(0.0, 0.0), RaceConfig(opponents=0, stall_timeout_s=0.1, cutoff_s=0.25))
+        self.assertEqual(result["retired_reason"], "stalled")
+        self.assertEqual(result["sim_time_s"], 0.18)
+
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_serving_a_pit_stop_resets_stall_timer(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        def serve_then_leave(tick, cars, poses):
+            if tick == 1:
+                cars[0].pit_status = "serving"
+                cars[0].serve_until = 1.0
+            elif tick == 5:
+                cars[0].pit_status = "complete"
+
+        result = run_race(
+            lambda obs: Action(0.0, 0.0),
+            RaceConfig(opponents=0, start_light_count=0, stall_timeout_s=0.1, cutoff_s=0.4),
+            on_tick=serve_then_leave,
+        )
+        self.assertEqual(result["retired_reason"], "stalled")
+        self.assertEqual(result["sim_time_s"], 0.35)
 
     @patch("inertia.racesim.race.RaceCamera")
     @patch("inertia.racesim.race.time")

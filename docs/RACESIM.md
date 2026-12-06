@@ -48,7 +48,7 @@ writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, 
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
 | Cars | Ours only | Ours only (radar slots invalid, position 1) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
-| Sporting rules | Track limits per lap | Qualifying laps, track-limit time penalty and GP1 black flag |
+| Sporting rules | Track limits per lap | Qualifying laps and GP2 race penalties, black flags and retirements |
 | Damage | None | Wall hits add damage, which costs grip |
 | Latency | None | p50, p99, max, steps over 25 ms (target) and over 50 ms (race limit) |
 
@@ -112,9 +112,7 @@ approximations, not measured server behavior.
 
 The [participant tutorial](https://cognition-grand-prix.vercel.app/tutorial#step-format)
 says “qualifying breach invalidates lap; 3 race breaches incur a penalty.” The
-organizers' GP1 rerun report separately described a black flag after five strikes
-for track limits or collisions, including contact with a retired car. The sim
-treats these as distinct sanctions:
+sim applies the GP2 rerun's race rules as follows:
 
 - **Time penalty:** the third track-limit excursion adds one time penalty to the
   finish time used for classification. The tutorial does not specify the sanction
@@ -122,20 +120,23 @@ treats these as distinct sanctions:
   Change it with `--track-limit-penalty-s` or set a different threshold with
   `--track-limit-penalty-threshold` (0 disables it). Results give both raw
   `race_time_s` and `adjusted_race_time_s`, plus `penalty_s`.
-- **Black flag:** every track-limit excursion (all four wheels past the white
-  line) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the
-  car, regardless of any time penalty. Car contacts are strikes too: the fifth strike of any
-  kind disqualifies the car, as in the GP1 judged report (2 contacts and 3 track-limit breaches
-  were a DSQ).
-- **Contact penalty:** each new car contact adds 5 s (`--contact-penalty-s`), as in the GP1
-  judged report (`contact_penalty_s=10.0` for 2 contacts). Touching the same car again within
-  1 s is the same incident.
-- **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
-  Local timing isn't the race's hardware, so it is off by default; the summary always counts
-  steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
-- **Retired cars:** cleared from the track by default; `--keep-retired` leaves them parked
-  where they stopped as static obstacles, as in the GP1 rerun. Hitting one counts as a strike
-  for the active car.
+- **Black flag:** five combined track-limit and wall strikes (`--max-strikes`, default 5)
+  or three at-fault car contacts disqualify the car. Results report the three counts separately.
+- **Contact penalty:** only the car at fault receives 5 s (`--contact-penalty-s`), and the lap
+  still counts. No penalty applies in the first 5 s of lap 1, when either car is below 0.25 m/s,
+  or when the pair has already been penalized within 5 s. The sim assigns fault to the car
+  moving more toward the other along the impact direction; when nearly tied it uses the
+  trailing car, and a symmetric incident has no fault.
+- **Deadline:** late actions are discarded. With `--deadline-ms 50`, up to two isolated
+  misses are allowed; two back-to-back misses or a third miss retire the car as `timeout`.
+  Local enforcement is off by default. Timing stats still count steps over 25 ms and 50 ms.
+- **Retirement:** below 0.25 m/s for 20 continuous seconds after lights-out causes a
+  `stalled` DNF, not a black flag. Reaching the speed threshold or entering a server-driven
+  pit phase resets the timer. Retired cars are removed from traffic and all driver cameras
+  even if the legacy `--keep-retired` flag is passed. Broadcast callbacks still receive them.
+- **Results:** the JSON summary contains each car's `contacts`, `penalties`,
+  `late_reply_events` and `retired_reason`. Event timestamps use the race clock; lights-out
+  is tick zero. The ego car's details also appear at the top level.
 
 ## Opponents
 
@@ -179,8 +180,7 @@ against practice telemetry:
 - Contact between cars is an impact between equal-mass bodies: overlapping cars are pushed
   apart, the closing speed is exchanged with a restitution of 0.2 (sideways motion is
   scrubbed), and each impact faster than 0.5 m/s (not a car leaning on another) adds 4% damage
-  per m/s of closing speed to both cars, so a 5 m/s hit matches a wall hit's 20%. A retired car
-  left on track is a static obstacle: it never moves, and the car hitting it takes the whole
-  impact. The organizers' damage model is unknown.
+  per m/s of closing speed to both cars, so a 5 m/s hit matches a wall hit's 20%. The
+  organizers' damage model is unknown.
 - A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
   model is unknown.

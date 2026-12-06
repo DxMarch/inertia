@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from simulation.grand_prix.policy import Action, Observation
@@ -104,6 +105,43 @@ class PolicyOpponentTest(unittest.TestCase):
             self.assertEqual(first_motion, 3)  # two red ticks, lights out, then motion on the next tick
         self.assertTrue(all(row["policy"] for row in result["classification"]))
 
+    @patch("inertia.racesim.race.RaceCamera")
+    def test_stalled_opponent_is_removed_from_driver_views_but_visible_to_broadcast(self, camera):
+        camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
+        lights: list[int] = []
+        retirement_ticks: list[int] = []
+        observations: list[Observation] = []
+
+        def drive(observation):
+            observations.append(observation)
+            return Action(0.0, 0.5)
+
+        def capture(tick, cars, poses):
+            if cars[1].retired:
+                self.assertEqual(cars[1].retired, "stalled")
+                self.assertTrue(cars[1].cleared)
+                self.assertEqual(poses.shape, (2, 3))
+                retirement_ticks.append(tick)
+
+        result = run_race(
+            drive,
+            RaceConfig(opponents=1, grid_slot=0, cutoff_s=20.15, keep_retired=True),
+            opponent_factory=lambda: lambda obs: Action(0.0, 0.0),
+            on_tick=capture,
+            on_start_lights=lights.append,
+        )
+        lights_out = len(lights) - 1
+        first_retired_tick = lights_out + int(20 * CONTROL_HZ)
+        self.assertEqual(retirement_ticks[0], first_retired_tick)
+        self.assertTrue(any(reading.valid for reading in observations[first_retired_tick - 1].opponents))
+        self.assertFalse(any(reading.valid for reading in observations[first_retired_tick].opponents))
+        views = camera.return_value.render.call_args_list
+        self.assertEqual(len(views[2 * (first_retired_tick - 1)].args[3]), 1)
+        self.assertEqual(views[2 * first_retired_tick].args[3], [])
+        opponent = next(row for row in result["classification"] if row["car"] == 1)
+        self.assertEqual(opponent["retired_reason"], "stalled")
+        self.assertIsNone(opponent["race_time_s"])
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -148,6 +186,7 @@ class BotPitTest(unittest.TestCase):
 
 class ContactTest(unittest.TestCase):
     PARAMS = {"length": 0.58, "width": 0.31}
+    TRACK_LENGTH = 100.0
 
     def _pair(self, rear_speed: float, front_speed: float, gap_m: float = 0.55, front_retired: bool = False):
         import types
@@ -170,20 +209,21 @@ class ContactTest(unittest.TestCase):
         from inertia.racesim.race import RaceConfig, _contacts
 
         cars, agents = self._pair(rear_speed, front_speed, **kwargs)
-        _contacts(cars, agents, RaceConfig(), 1.0)
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
         return cars, agents
 
     def test_overlap_from_a_wall_reset_is_not_a_contact(self):
         from inertia.racesim.race import RaceConfig, _contacts
 
         cars, agents = self._pair(3.0, 3.0)
-        cars[1].last_wall_hit = 1.0
-        _contacts(cars, agents, RaceConfig(), 1.0)
+        cars[1].last_wall_hit = 6.0
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
         self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(0, 0.0), (0, 0.0)])
+        self.assertFalse(any(car.contacts for car in cars))
         cars, agents = self._pair(3.0, 1.0)
-        cars[1].last_wall_hit = 1.0
-        _contacts(cars, agents, RaceConfig(), 1.1)  # a later hit on the car that was reset still counts
-        self.assertEqual([c.contact_strikes for c in cars], [1, 1])
+        cars[1].last_wall_hit = 6.0
+        _contacts(cars, agents, RaceConfig(), 6.1, self.TRACK_LENGTH)  # a later hit still counts
+        self.assertEqual([c.contact_strikes for c in cars], [1, 0])
 
     def test_touching_cars_are_pushed_apart(self):
         from inertia.racesim.race import _overlap
@@ -194,7 +234,7 @@ class ContactTest(unittest.TestCase):
         self.assertGreater(agents[1].state[0], 0.55)
         self.assertAlmostEqual(agents[0].state[3], 3.0)  # same speed: no impact, no damage
         self.assertEqual([c.damage for c in cars], [0.0, 0.0])
-        self.assertEqual([c.contact_strikes for c in cars], [1, 1])
+        self.assertEqual([c.contact_strikes for c in cars], [1, 0])
 
     def test_cars_apart_do_not_touch(self):
         cars, agents = self._hit(5.0, 1.0, gap_m=0.7)
@@ -208,6 +248,9 @@ class ContactTest(unittest.TestCase):
         self.assertAlmostEqual(rear + front, 7.0)
         self.assertGreater(cars[0].damage, 0.0)
         self.assertEqual(cars[0].damage, cars[1].damage)
+        self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(1, 5.0), (0, 0.0)])
+        self.assertEqual([c.contacts[0]["at_fault"] for c in cars], [True, False])
+        self.assertEqual([c.contacts[0]["penalty_s"] for c in cars], [5.0, 0.0])
 
     def test_damage_and_speed_loss_scale_with_impact_speed(self):
         slow_cars, slow = self._hit(3.0, 2.0)
@@ -218,13 +261,13 @@ class ContactTest(unittest.TestCase):
         self.assertEqual(nudge_cars[0].damage, 0.0)  # a gentle touch is still a strike, without damage
         self.assertEqual(nudge_cars[0].contact_strikes, 1)
 
-    def test_retired_car_is_a_static_obstacle(self):
+    def test_retired_car_is_not_an_obstacle(self):
         cars, agents = self._hit(5.0, 0.0, front_retired=True)
         self.assertEqual(agents[1].state[0], 0.55)
         self.assertEqual(agents[1].state[3], 0.0)
-        self.assertEqual(agents[0].state[3], 0.0)  # all the impact goes into the moving car
-        self.assertLess(agents[0].state[0], 0.55 - 0.58)
-        self.assertEqual((cars[0].contact_strikes, cars[0].damage), (1, 0.2))
+        self.assertEqual(agents[0].state[3], 5.0)
+        self.assertEqual(agents[0].state[0], 0.0)
+        self.assertEqual((cars[0].contact_strikes, cars[0].damage), (0, 0.0))
         self.assertEqual((cars[1].strikes, cars[1].damage), (0, 0.0))
 
     def test_car_retired_by_an_impact_is_parked(self):
@@ -232,7 +275,7 @@ class ContactTest(unittest.TestCase):
         cars[0].damage = 0.99
         from inertia.racesim.race import RaceConfig, _contacts
 
-        _contacts(cars, agents, RaceConfig(keep_retired=True), 1.0)
+        _contacts(cars, agents, RaceConfig(keep_retired=True), 6.0, self.TRACK_LENGTH)
         self.assertEqual(cars[0].retired, "damage")
         self.assertEqual(agents[0].state[3], 0.0)
 
@@ -241,7 +284,7 @@ class ContactTest(unittest.TestCase):
         cars[1].cleared = True
         from inertia.racesim.race import RaceConfig, _contacts
 
-        _contacts(cars, agents, RaceConfig(), 1.0)
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
         self.assertEqual((agents[0].state[3], cars[0].strikes), (5.0, 0))
 
     def test_car_cleared_by_an_impact_hits_nothing_else(self):
@@ -257,30 +300,37 @@ class ContactTest(unittest.TestCase):
         state = np.zeros(7)
         state[0] = -0.55
         agents.append(types.SimpleNamespace(state=state, params=self.PARAMS))
-        _contacts(cars, agents, RaceConfig(), 1.0)
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
         self.assertTrue(cars[0].cleared)
         self.assertEqual(cars[2].strikes, 0)
         self.assertEqual(cars[2].damage, 0.0)
 
-    def test_repeated_touches_within_a_second_are_one_incident(self):
+    def test_repeat_window_is_unordered_and_starts_at_last_counted_contact(self):
         from inertia.racesim.race import RaceConfig, _contacts
 
-        cars, agents = self._pair(3.0, 3.0)
+        cars, agents = self._pair(3.0, 2.0)
         config = RaceConfig()
-        for now in (1.0, 1.5):
-            agents[1].state[0] = agents[0].state[0] + 0.55
-            _contacts(cars, agents, config, now)
-        self.assertEqual(cars[0].contact_strikes, 1)
-        agents[1].state[0] = agents[0].state[0] + 0.55
-        _contacts(cars, agents, config, 3.0)
-        self.assertEqual(cars[0].contact_strikes, 2)
+        for now, count, reason in (
+            (6.0, 1, "at_fault_contact"),
+            (9.0, 1, "repeat_contact"),
+            (11.0, 1, "repeat_contact"),
+            (11.01, 2, "at_fault_contact"),
+            (17.0, 3, "at_fault_contact"),
+        ):
+            agents[0].state[0], agents[1].state[0] = 0.0, 0.55
+            agents[0].state[3], agents[1].state[3] = 3.0, 2.0
+            _contacts(cars[::-1] if now == 9.0 else cars, agents, config, now, self.TRACK_LENGTH)
+            self.assertEqual(cars[0].contact_strikes, count)
+            self.assertEqual(cars[0].contacts[-1]["reason"], reason)
+        self.assertEqual((cars[0].strikes, cars[0].penalty_s, cars[0].retired), (0, 15.0, "black_flag"))
+        self.assertEqual((cars[1].contact_strikes, cars[1].penalty_s, cars[1].retired), (0, 0.0, None))
 
     def test_hard_hits_retire_on_damage(self):
         from inertia.racesim.race import RaceConfig, _contacts
 
-        cars, agents = self._pair(6.0, 0.0, front_retired=True)
+        cars, agents = self._pair(6.0, 0.0)
         cars[0].damage = 0.9
-        _contacts(cars, agents, RaceConfig(), 1.0)
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
         self.assertEqual(cars[0].retired, "damage")
 
     def test_side_impact_pushes_sideways(self):
@@ -288,10 +338,49 @@ class ContactTest(unittest.TestCase):
 
         from inertia.racesim.race import RaceConfig, _contacts
 
-        cars, agents = self._pair(4.0, 0.0, gap_m=0.0)
+        cars, agents = self._pair(4.0, 2.0, gap_m=0.0)
         agents[0].state[1], agents[0].state[4] = -0.3, math.pi / 2  # car 0 drives into car 1's side
-        _contacts(cars, agents, RaceConfig(), 1.0)
+        cars[0].travelled = self.TRACK_LENGTH
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
         self.assertLess(agents[0].state[1], -0.3)
         self.assertGreater(agents[1].state[1], 0.0)
         self.assertLess(agents[0].state[3], 4.0)
         self.assertGreater(cars[1].damage, 0.0)
+        self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(1, 5.0), (0, 0.0)])
+        self.assertEqual(cars[0].lap(self.TRACK_LENGTH), 2)
+        self.assertEqual(cars[0].travelled, self.TRACK_LENGTH)
+
+    def test_opening_grace_ends_at_five_seconds(self):
+        from inertia.racesim.race import _contacts
+
+        cars, agents = self._pair(3.0, 2.0)
+        _contacts(cars, agents, RaceConfig(), 4.99, self.TRACK_LENGTH)
+        self.assertEqual([c.contacts[-1]["reason"] for c in cars], ["lap1_grace", "lap1_grace"])
+        self.assertEqual([c.contact_strikes for c in cars], [0, 0])
+        cars, agents = self._pair(3.0, 2.0)
+        _contacts(cars, agents, RaceConfig(), 5.0, self.TRACK_LENGTH)
+        self.assertEqual([c.contact_strikes for c in cars], [1, 0])
+
+    def test_hitting_a_stopped_car_is_no_fault_but_still_has_an_impact(self):
+        cars, agents = self._hit(5.0, 0.24)
+        self.assertEqual([c.contacts[-1]["reason"] for c in cars], ["stopped_car", "stopped_car"])
+        self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(0, 0.0), (0, 0.0)])
+        self.assertGreater(agents[1].state[3], 0.24)
+
+    def test_nearly_equal_side_contact_blames_trailing_car_across_start_line(self):
+        from inertia.racesim.race import _contacts
+
+        cars, agents = self._pair(3.0, 3.0, gap_m=0.1)
+        cars[0].travelled, cars[1].travelled = self.TRACK_LENGTH - 0.2, 0.1
+        agents[0].state[1] = -0.3
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
+        self.assertEqual([c.contact_strikes for c in cars], [1, 0])
+
+    def test_dead_even_side_contact_is_a_racing_incident(self):
+        from inertia.racesim.race import _contacts
+
+        cars, agents = self._pair(3.0, 3.0, gap_m=0.0)
+        agents[0].state[1] = -0.3
+        _contacts(cars, agents, RaceConfig(), 6.0, self.TRACK_LENGTH)
+        self.assertEqual([c.contacts[-1]["reason"] for c in cars], ["racing_incident", "racing_incident"])
+        self.assertEqual([c.contact_strikes for c in cars], [0, 0])
