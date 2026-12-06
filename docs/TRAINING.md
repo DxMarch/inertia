@@ -143,3 +143,19 @@ uv run mlflow ui --backend-store-uri sqlite:///runs/mlflow/mlflow.db
 The tools switch the practice probe off, since rollouts use the `practice` phase.
 The simulator camera is not the race's Godot camera, so DAgger frames come from a
 different renderer than the garage dataset.
+
+### Unattended Modal job
+
+`inertia/training/offline_job.py` runs a whole iteration on Modal with no laptop
+attached: a traffic sweep of the learner, one DAgger collection, held-out and
+all-track training with `--dagger <prev>,<iteration>`, solo laps of all models,
+a traffic check of the best new one and a recommended `candidate/` (never
+uploaded). Results go to `/offline_job/<stamp>/` on the `inertia-dataset` volume.
+
+```sh
+uv run modal deploy inertia/training/train.py                                  # once
+uv run modal run --detach inertia/training/offline_job.py --learner d1-all --prev iter0,iter1 --it-name iter2 --prefix d2
+uv run modal volume get inertia-dataset offline_job/<stamp> runs/offline_job/
+```
+
+`--smoke` runs a one-track, one-epoch version first.
