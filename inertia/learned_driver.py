@@ -69,9 +69,9 @@ class Driver(BaselineDriver):
         if math.isfinite(steer) and math.isfinite(curvature):
             steer = min(0.4, max(-0.4, steer))
             grip = observation.situation.grip_fraction if observation.situation is not None else 1.0
-            corrected_steer, recovery_cap = _edge_recovery(observation.frame, steer, self.params.max_speed_mps)
-            recovering = corrected_steer != steer
-            steer = corrected_steer
+            recovered_steer, recovery_cap = _edge_recovery(observation.frame, steer, self.params.max_speed_mps)
+            recovering = (recovered_steer, recovery_cap) != (steer, self.params.max_speed_mps)
+            steer = recovered_steer
             speed = min(recovery_cap, self.params.target_speed(steer, curvature, grip, observation.speed_mps))
         else:
             steer, curvature, grip, speed = 0.0, math.nan, 0.0, 0.0
