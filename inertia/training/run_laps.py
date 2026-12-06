@@ -20,6 +20,7 @@ from typing import Any
 
 from inertia.perception.learned import CHECKPOINT as PERCEPTION_CHECKPOINT
 from inertia.policy.cnn import CHECKPOINT as CNN_CHECKPOINT
+from inertia.policy.cnn_driver import CONFIG_FILE
 from inertia.training.paths import REPO, TRACKS, WORK
 
 CNN_ENTRY_POINT = "inertia.policy.cnn_driver:Driver"
@@ -43,6 +44,18 @@ def lap_entry_point(source: Path, weights: Path | None, override: str | None) ->
     ):
         return CNN_ENTRY_POINT
     return SUBMISSION_ENTRY_POINT
+
+
+def lap_weights(weights: Path | None, entry_point: str, destination: Path) -> Path | None:
+    if weights is None or entry_point != CNN_ENTRY_POINT:
+        return weights
+    destination.mkdir()
+    shutil.copyfile(weights / CNN_CHECKPOINT, destination / CNN_CHECKPOINT)
+    config_path = weights / CONFIG_FILE
+    config = json.loads(config_path.read_text()) if config_path.is_file() else {}
+    config["practice_probe"] = False
+    (destination / CONFIG_FILE).write_text(json.dumps(config))
+    return destination
 
 
 def lap(
@@ -80,13 +93,15 @@ def main() -> None:
     sha = subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True).strip()
     weights = args.weights.resolve() if args.weights else None
     with tempfile.TemporaryDirectory(prefix="laps-") as tmp:
+        source = Path(tmp) / "source"
+        source.mkdir()
         archive = subprocess.run(["git", "-C", str(args.source), "archive", "HEAD"], capture_output=True, check=True)
-        subprocess.run(["tar", "-xf", "-", "-C", tmp], input=archive.stdout, check=True)
-        source = Path(tmp)
+        subprocess.run(["tar", "-xf", "-", "-C", str(source)], input=archive.stdout, check=True)
         entry_point = lap_entry_point(source, weights, args.entry_point)
+        staged_weights = lap_weights(weights, entry_point, Path(tmp) / "weights")
         jobs = [(t, s) for s in args.seeds for t in args.tracks]
         with ThreadPoolExecutor(args.jobs) as pool:
-            results = list(pool.map(lambda j: lap(source, weights, j[0], j[1], args.cutoff, entry_point), jobs))
+            results = list(pool.map(lambda j: lap(source, staged_weights, j[0], j[1], args.cutoff, entry_point), jobs))
     for r in sorted(results, key=lambda r: (r["track"], r["seed"])):
         error = f"  ERR {r['error'][-300:]}" if "error" in r else ""
         print(
