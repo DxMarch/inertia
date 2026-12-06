@@ -23,6 +23,17 @@ class ExpertTest(unittest.TestCase):
         self.assertGreater(len(steers), 1)
         self.assertTrue(all(math.isfinite(s) and abs(s) <= 0.42 for s in steers))
 
+    def test_recovers_slowly_after_a_spin_and_rejoins(self):
+        g = self.track.geometry
+        expert = Expert(self.track, with_noise(DIFFICULTIES["medium"], False))
+        x, y, yaw = g.point_at(10.0, -1.2)  # off the road, facing backwards
+        steer, speed = expert.control(x, y, yaw + math.pi, 0.5, 10.0, lateral=-1.2)
+        self.assertTrue(expert.recovering)
+        self.assertLessEqual(speed, 1.5)
+        x, y, yaw = g.point_at(12.0, 0.0)
+        expert.control(x, y, yaw, 1.5, 12.0, lateral=0.0)
+        self.assertFalse(expert.recovering)
+
     def test_racing_line_uses_the_track_width(self):
         expert = Expert(self.track, with_noise(DIFFICULTIES["hard"], False))
         right, left = self.track.geometry.width_at(0.0)

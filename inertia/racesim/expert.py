@@ -18,6 +18,8 @@ WHEELBASE_M = 0.33
 MAX_STEER_RAD = 0.4189
 CONTROL_DT = 0.05
 CAR_HALF_WIDTH_M = 0.155
+RECOVERY_SPEED_MPS = 1.5  # crawling back to the road after going off, a spin or a wall hit
+RECOVERY_HEADING_RAD = 0.7
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,6 @@ DIFFICULTIES: dict[str, Skill] = {
     "easy": Skill(4.2, 3.0, 4.0, 0.0, False, Noise(0.03, 0.25, 0.05, 0.6), False, False),
     "medium": Skill(5.0, 4.0, 5.0, 0.5, False, Noise(), True, False),
     "hard": Skill(6.0, 5.0, 6.0, 1.0, False, Noise(0.01, 0.06, 0.015, 0.1), True, True),
-    "expert": Skill(7.0, 6.0, 7.0, 1.0, True, Noise(0.005, 0.02, 0.01, 0.03), True, True),
 }
 
 
@@ -121,6 +122,7 @@ class Expert:
     line: np.ndarray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        self.recovering = False
         skill = self.skill
         full = racing_line(self.track, kerbs=skill.kerbs) if skill.racing_line > 0 else np.zeros(1)
         base = skill.racing_line * full if skill.racing_line > 0 else np.zeros(len(self.track.curvature))
@@ -155,6 +157,16 @@ class Expert:
         elif rng.random() < n.mistakes_per_lap * CONTROL_DT * self.skill.max_speed / self.track.length_m:
             self.mistake_left_s = n.mistake_s
             self.mistake_kind = "lockup" if rng.random() < 0.5 else "wide"
+
+    def _recovering(self, station: float, yaw: float, lateral: float) -> bool:
+        """Off the road or pointing well away from it: rejoin slowly until back on and lined up."""
+        right, left = self.track.geometry.width_at(station)
+        error = abs(_heading_error(self.track, station, yaw))
+        if lateral < -right or lateral > left or error > RECOVERY_HEADING_RAD:
+            self.recovering = True
+        elif abs(lateral) < 0.5 * min(right, left) and error < 0.25:
+            self.recovering = False
+        return self.recovering
 
     def _offset(self, station: float) -> float:
         return float(self.line[self.track.profile_index(station)])
@@ -228,6 +240,11 @@ class Expert:
             shift -= self._turn_sign(station, 2.0) * 0.5  # drift to the outside of the corner
         elif self.mistake_left_s > 0:
             target_speed *= 0.5
+        if self._recovering(station, yaw, lateral):
+            lookahead = 1.0
+            shift = -self._offset(station + lookahead)  # aim back at the centreline
+            behind = [t for t in traffic or [] if -3.0 < t.gap_m < 0 and t.speed > speed]
+            target_speed = 0.3 if behind else min(target_speed, RECOVERY_SPEED_MPS)  # let traffic by first
         s_target = station + lookahead
         right, left = g.width_at(s_target)
         offset = min(max(self._offset(s_target) + shift, -right + 0.1), left - 0.1)
@@ -237,6 +254,10 @@ class Expert:
         steer = math.atan2(2 * WHEELBASE_M * math.sin(alpha), max(math.hypot(dx, dy), 1e-3)) + self.steer_jitter
         steer = min(max(steer, -MAX_STEER_RAD), MAX_STEER_RAD)
         return steer, target_speed
+
+
+def _heading_error(track: RaceTrack, station: float, yaw: float) -> float:
+    return (track.geometry.point_at(station, 0.0)[2] - yaw + math.pi) % (2 * math.pi) - math.pi
 
 
 def _speed_profile(curvature: np.ndarray, max_speed: float, lateral_accel: float, braking: float) -> np.ndarray:
