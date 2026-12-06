@@ -6,7 +6,7 @@ See [docs/CHALLENGE.md](docs/CHALLENGE.md) for the event format, rounds and race
 
 The organizers' [contestant template](https://github.com/Zakee47/cognition-grand-prix-contestant-template)
 is inspiration only; we last checked it at commit
-`b03340c80fa4426d79a4a534d29c8717a916f951`.
+`2e364bbd32500f60cd3b542bd6ce4cfd17fde282`.
 
 ## Setup
 
@@ -19,7 +19,8 @@ uv run gp-sim lap --track spielberg --policy .
 ```
 
 The last command drives one solo lap of our `driver:Drive` in the local
-simulator. It should print JSON with `"valid": true`.
+simulator. It should print JSON with `"valid": true`. To test a learned policy,
+pass its weights folder as described in [DRIVER.md](docs/DRIVER.md#select-a-policy).
 
 ## Checks
 
@@ -36,8 +37,8 @@ uv run python -m unittest  # unit tests in tests/
 
 | Path | Contents |
 | --- | --- |
-| `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
-| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`. |
+| `driver.py` | Official entry point. Selects the staged policy. |
+| `inertia/` | Our code: `driver.py`, `perception/`, `policy/` (the camera CNN), `strategy/`, `training/`. |
 | `docs/` | Our docs, listed below. |
 | `tests/` | Unit tests, laid out like `inertia/` (each folder needs an `__init__.py`). |
 
@@ -71,7 +72,6 @@ simulator on it. Solo laps on the four public circuits:
 
 ```sh
 uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
-uv run gp-sim lap --track spa --policy . --entry-point inertia.perception.cv_planner:Driver
 ```
 
 It prints a JSON summary and exits zero only on a valid lap. Differences from

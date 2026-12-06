@@ -1,0 +1,83 @@
+"""Run local gp-sim laps (tracks x seeds, in parallel) and log them to MLflow.
+
+    uv run python -m inertia.training.run_laps --run-key d1-all --weights <weights dir> \
+        [--source <repo>] [--entry-point module:attribute] [--seeds 0 1 2] [--tracks Spielberg Spa] [--no-log]
+
+`gp-sim` comes from $GP_SIM, PATH (the dev group installs it), or $INERTIA_WORK/simenv/bin/gp-sim.
+Only committed code is tested (`git archive HEAD` of --source), and every lap runs single-threaded
+with no environment variables or network (`env -i`, `unshare -Urn`), like the official worker.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from inertia.training.paths import REPO, TRACKS, WORK
+
+
+def gp_sim() -> Path:
+    found = os.environ.get("GP_SIM") or shutil.which("gp-sim") or WORK / "simenv" / "bin" / "gp-sim"
+    return Path(found).expanduser().resolve()
+
+
+def lap(
+    source: Path, weights: Path | None, track: str, seed: int, cutoff: float | None, entry_point: str
+) -> dict[str, Any]:
+    cmd = ["env", "-i", "PATH=/usr/bin:/bin", "CUDA_VISIBLE_DEVICES=", "OMP_NUM_THREADS=1", "OPENBLAS_NUM_THREADS=1"]
+    cmd += ["unshare", "-Urn", str(gp_sim()), "lap", "--track", track, "--seed", str(seed), "--policy", str(source)]
+    cmd += ["--entry-point", entry_point]
+    if weights:
+        cmd += ["--weights-dir", str(weights)]
+    if cutoff:
+        cmd += ["--cutoff", str(cutoff)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=source)
+    lines = [line for line in proc.stdout.strip().splitlines() if line.startswith("{")]
+    if not lines:
+        error = (proc.stderr or proc.stdout)[-2000:]
+        return {"track": track, "seed": seed, "valid": False, "reason": "crash", "error": error}
+    return {**json.loads(lines[-1]), "seed": seed}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run-key", required=True, help="MLflow run_key tag (e.g. d1-all)")
+    ap.add_argument("--source", type=Path, default=REPO)
+    ap.add_argument("--entry-point", default="driver:Drive")
+    ap.add_argument("--weights", type=Path)
+    ap.add_argument("--tracks", nargs="+", default=TRACKS)
+    ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
+    ap.add_argument("--cutoff", type=float)
+    ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--kind", default="learned")
+    ap.add_argument("--no-log", action="store_true")
+    args = ap.parse_args()
+
+    sha = subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True).strip()
+    weights = args.weights.resolve() if args.weights else None
+    with tempfile.TemporaryDirectory(prefix="laps-") as tmp:
+        archive = subprocess.run(["git", "-C", str(args.source), "archive", "HEAD"], capture_output=True, check=True)
+        subprocess.run(["tar", "-xf", "-", "-C", tmp], input=archive.stdout, check=True)
+        jobs = [(t, s) for s in args.seeds for t in args.tracks]
+        with ThreadPoolExecutor(args.jobs) as pool:
+            results = list(pool.map(lambda j: lap(Path(tmp), weights, j[0], j[1], args.cutoff, args.entry_point), jobs))
+    for r in sorted(results, key=lambda r: (r["track"], r["seed"])):
+        error = f"  ERR {r['error'][-300:]}" if "error" in r else ""
+        print(
+            f"{r['track']:12s} seed {r['seed']}  {r.get('reason'):10s} lap {r.get('lap_time_s')}  "
+            f"excursions {r.get('track_limit_excursions')}{error}"
+        )
+    if not args.no_log:
+        from inertia.training.tracking import log_laps
+
+        log_laps(args.run_key, results, source_sha=sha, weights_dir=str(weights) if weights else None, kind=args.kind)
+        print("logged to MLflow run", args.run_key, "source", sha[:10])
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 # The driver contract
 
 How the official runner calls our driver. Source: the template's
-[SUBMISSION.md](https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/b03340c80fa4426d79a4a534d29c8717a916f951/SUBMISSION.md).
+[SUBMISSION.md](https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/2e364bbd32500f60cd3b542bd6ce4cfd17fde282/SUBMISSION.md).
 
 ## Lifecycle
 
@@ -46,8 +46,39 @@ selected model with a missing checkpoint fails at load.
 | Environment | Python 3.12, PyTorch 2.6.0, NumPy; offline, no env vars, no secrets |
 | Repo trees | 100 MiB total, 25 MiB per file, 2,000 files (GitHub and Hugging Face each) |
 
-A missed deadline means the car misses that step. `load` may only read files
-inside `weights_dir`; any failure there fails the run.
+What a missed deadline costs is unclear: we have assumed the car only misses that
+step, but the template says a worker timeout closes its process. The local
+simulator enforces no time limits. `load` may only read files inside
+`weights_dir`; any failure there fails the run.
+
+## Camera CNN weights for local tooling
+
+The evaluation and DAgger tools can load the inherited camera CNN via
+`inertia.policy.cnn_driver:Driver`. These weights do not select a policy through
+`driver:Drive`, and this local entry point is distinct from the factory's pinned
+external [Casimir GP3 policy](TRAINING.md#compare-casimirs-gp3-submission).
+
+- `inertia.weights.npz`: the CNN checkpoint, format `inertia-cnn-v1`. Float32
+  tensors (`conv{i}.weight`/`.bias` with batch norm folded in, then
+  `fc{i}.weight`/`.bias`) in PyTorch layout, plus a JSON `meta` string with the
+  crop, normalisation, strides, `flat_chw` and output indices. Inference is
+  NumPy only.
+- `driver_config.json` (optional): overrides `speed_cap`, `lost_speed`,
+  `steer_ema`, `steer_rate`, `speed_gain`, `pit_early` and `practice_probe`
+  (defaults in `inertia/policy/cnn_driver.py`), and the radar traffic layer's `traffic*` and
+  `overtake*` keys (defaults in `inertia/strategy/traffic.py`; behind a stopped car
+  it stops at the standstill gap, `traffic_min_speed` 0).
+  - `pit_early` (default `true`): request the mandatory stop as soon as the pit
+    window opens, on the best compound we haven't used, and keep requesting it
+    until it is served. `false` leaves the lap to the tyre strategy's
+    `recommend_pit_action` (worn tyres or the last window lap).
+  - `practice_probe` (default `true`): in practice only, the first two actions
+    report the camera frame instead of driving, readable in portal telemetry.
+    Call 1: target speed `2 + height/1000 + width/1e6`, steering `mean pixel / 1e4`.
+    Call 2: target speed `2 + red fraction` (R > G+40 and R > B+40), steering
+    `green fraction / 100` (G > R+20 and G > B+20).
+  `"policy": "learned"` from older configs is accepted; any other policy and
+  unknown keys fail `load`.
 
 ## Observation
 
