@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> None:
     train.add_argument("policy")
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--gpu", help="Modal GPU type (e.g. A10G); omit for CPU")
+    train.add_argument("--resume-actor", type=Path, help="local residual PPO actor checkpoint")
     commands.add_parser("list")
     fetch = commands.add_parser("fetch")
     fetch.add_argument("policy")
@@ -50,17 +51,24 @@ def main(argv: list[str] | None = None) -> None:
         specs = registry(args.plugin)
         if args.policy not in specs:
             parser.error(f"unknown policy {args.policy!r}; choices: {', '.join(sorted(specs))}")
+        if args.resume_actor is not None and args.policy != "garage-residual-ppo":
+            parser.error("--resume-actor is only supported by garage-residual-ppo")
         if args.backend == "modal":
             import modal
 
             from inertia.training.modal_app import app, train_remote
 
             with modal.enable_output(), app.run():
-                record = train_remote.with_options(gpu=args.gpu).remote(args.policy, args.plugin, args.seed)
+                resume_actor = args.resume_actor.read_bytes() if args.resume_actor is not None else None
+                record = train_remote.with_options(gpu=args.gpu).remote(
+                    args.policy, args.plugin, args.seed, resume_actor
+                )
         else:
             if args.gpu is not None:
                 parser.error("--gpu is for --backend modal; local device selection is up to the trainer")
-            record = train_model(specs[args.policy], Dataset.open(args.dataset), models, args.seed)
+            record = train_model(
+                specs[args.policy], Dataset.open(args.dataset), models, args.seed, resume_actor=args.resume_actor
+            )
         print(json.dumps(asdict(record), indent=2))
     elif args.command == "list":
         if args.backend == "modal":

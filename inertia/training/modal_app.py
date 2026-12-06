@@ -33,10 +33,17 @@ image = (
 
 
 @app.function(image=image, volumes=volumes, timeout=3 * 3600, memory=16384, cpu=4)
-def train_remote(policy: str, plugins: list[str], seed: int) -> ModelRecord:
+def train_remote(policy: str, plugins: list[str], seed: int, resume_actor: bytes | None = None) -> ModelRecord:
     dataset_volume.reload()
     model_volume.reload()
-    record = train_model(registry(plugins)[policy], Dataset.open(dataset_root), ModelRegistry(model_root), seed)
+    with TemporaryDirectory() as temp:
+        source = None
+        if resume_actor is not None:
+            source = Path(temp) / "actor.pt"
+            source.write_bytes(resume_actor)
+        record = train_model(
+            registry(plugins)[policy], Dataset.open(dataset_root), ModelRegistry(model_root), seed, resume_actor=source
+        )
     model_volume.commit()
     return record
 

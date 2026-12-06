@@ -34,7 +34,10 @@ class GaragePPOTest(unittest.TestCase):
         ):
             weights = Path(folder) / "weights"
             weights.mkdir()
+            staged = garage_ppo.ActorCritic()
+            torch.save(staged.state_dict(), weights / "actor.pt")
             garage_ppo.train_residual((), weights, seed=0)
+            garage_ppo.warm_start.assert_not_called()
             metadata = json.loads((Path(folder) / "training.json").read_text())
             self.assertEqual(metadata["selected_update"], 9)
             self.assertTrue((weights / "actor.pt").is_file())
@@ -42,8 +45,8 @@ class GaragePPOTest(unittest.TestCase):
 
         configs = [call.args[1] for call in race.call_args_list]
         self.assertEqual({cfg.pit_window for cfg in configs}, {(2, 2)})
-        self.assertEqual([cfg.opponents for cfg in configs], [0] * 3 + [1] * 6 + [3] * 3)
-        for opponents in (0, 1, 3):
+        self.assertEqual([cfg.opponents for cfg in configs], [1] * 3 + [3] * 9)
+        for opponents in (1, 3):
             self.assertEqual({cfg.track.casefold() for cfg in configs if cfg.opponents == opponents}, TRAIN_TRACKS)
 
     def test_residual_policy_starts_from_teacher_and_preserves_pit_request(self):
@@ -95,7 +98,7 @@ class GaragePPOTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "race.py").write_text("changed")
-            with self.assertRaisesRegex(RuntimeError, "rl-sim-multicar-2026-12-06"):
+            with self.assertRaisesRegex(RuntimeError, "rl-sim-multicar-2026-12-06-v4"):
                 verify_simulator(root)
 
     def test_camera_pooling_and_gae(self):

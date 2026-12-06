@@ -23,9 +23,9 @@ from inertia.training.dataset import TEST_TRACKS, TRAIN_TRACKS, Shard
 from inertia.training.policies import PolicySpec
 
 SIM_TAG, SIM_COMMIT, SIM_DIGEST = (
-    "rl-sim-multicar-2026-12-06",
-    "a4812115e4af9515267e83205a2176c4faf63e86",
-    "0a00a0c235f4c7cafa279c2da7b7b157d8b30654967cc85bb949f117c04b4f3b",
+    "rl-sim-multicar-2026-12-06-v4",
+    "c40f4040ff4a28e2a4b1bd6e97e4c178d2a1b2cf",
+    "07da2f732b919f7a3567ee0e71cf6ae5a0556314cfaccfa8fc940ce0529522c8",
 )
 SIM_ROOT = Path(__file__).resolve().parents[1] / "racesim"
 BC_EPOCHS = 5
@@ -323,10 +323,18 @@ def evaluate_residual(weights_dir: Path, tracks: tuple[str, ...], seed: int) -> 
 def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> None:
     verify_simulator()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = warm_start(shards, seed, device)
-    with torch.no_grad():
-        model.actor.weight.zero_()
-        model.actor.bias.zero_()
+    actor_path = weights_dir / "actor.pt"
+    if actor_path.exists():
+        torch.manual_seed(seed)
+        model = ActorCritic()
+        model.load_state_dict(torch.load(actor_path, map_location="cpu", weights_only=True))
+        model.to(device)
+        print("Resuming residual PPO from staged actor weights", flush=True)
+    else:
+        model = warm_start(shards, seed, device)
+        with torch.no_grad():
+            model.actor.weight.zero_()
+            model.actor.bias.zero_()
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-5)
     races: list[dict[str, Any]] = []
     checkpoints: list[dict[str, Any]] = []
@@ -336,7 +344,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
     latest = weights_dir.parent / "latest"
     latest.mkdir()
     tracks = tuple(track for track in EVENT_TRACKS if track.casefold() not in TEST_TRACKS)
-    curriculum = [(2, 0, "easy")] * 3 + [(2, 1, "easy")] * 6 + [(3, 3, "medium")] * 3
+    curriculum = [(2, 1, "easy")] * 3 + [(3, 3, "medium")] * 9
     print(f"Residual PPO simulator: {SIM_TAG} {SIM_COMMIT}; device: {device}", flush=True)
     for laps, opponents, difficulty in curriculum:
         index = len(races)
@@ -375,7 +383,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             if best is None or score > best:
                 best = score
                 selected_update = update
-                torch.save(model.state_dict(), weights_dir / "actor.pt")
+                torch.save(model.state_dict(), actor_path)
         metadata.write_text(
             json.dumps(
                 {

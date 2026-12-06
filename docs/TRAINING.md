@@ -138,8 +138,8 @@ when available and reads from the local garage dataset. Modal saves the actor
 and rollout metadata to the versioned model registry, not to Git.
 
 PPO verifies the race simulator source/assets against
-[`rl-sim-multicar-2026-12-06`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06)
-(`a4812115e4af9515267e83205a2176c4faf63e86`) before training. It runs four
+[`rl-sim-multicar-2026-12-06-v4`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06-v4)
+(`c40f4040ff4a28e2a4b1bd6e97e4c178d2a1b2cf`) before training. It runs four
 updates on six circuits (Zandvoort remains held out), using the NumPy renderer
 in three-lap races against three medium bots with a lap-two pit window.
 Reward favors progress per tick, penalizes time, off-track driving, strikes,
@@ -153,10 +153,10 @@ The artifact's `training.json` records the simulator pin and each race result.
 zero-output actor over a white-line camera planner with radar-based following
 distance. PPO learns bounded steering and speed corrections; the planner still
 caps following speed and the existing tyre strategy requests pit stops. The
-curriculum cycles through the public training circuits: three two-lap solo
-races, six two-lap races against one easy bot, then three three-lap races
-against three medium bots. Training races use a lap-two pit window. Zandvoort
-stays held out. At the end of each stage, deterministic driving on the
+curriculum cycles through the public training circuits: three two-lap races
+against one easy bot, then nine three-lap races against three medium bots.
+Training races use a lap-two pit window. Zandvoort stays held out. After
+updates 3, 9 and 12, deterministic driving on the
 training circuits selects the checkpoint with the most solo laps completed,
 then the fewest strikes and most distance covered against three medium bots.
 The simulator pin is the `SIM_TAG, SIM_COMMIT, SIM_DIGEST` tuple in
@@ -164,6 +164,8 @@ The simulator pin is the `SIM_TAG, SIM_COMMIT, SIM_DIGEST` tuple in
 files in the training checkout. The trainer writes the latest weights and
 race metrics after each update, and the Modal factory publishes the selected
 weights when training returns. The submission entry point is unchanged.
+Pass `--resume-actor /path/to/actor.pt` to initialize from a previous residual
+PPO checkpoint instead of warm-starting from the garage dataset.
 
 ```sh
 uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-residual-ppo --gpu T4
