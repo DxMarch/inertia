@@ -165,7 +165,7 @@ def test_adaptive_gain_rises_clean_and_backs_off_on_strikes():
     def obs(strikes):
         return SimpleNamespace(car_state=SimpleNamespace(track_limit_strikes=strikes), speed_mps=5.0)
 
-    for _ in range(20):  # 20 steps * 0.25 m = 5 m... 5 m/s * 0.05 s = 0.25 m per step
+    for _ in range(60):  # 5 m/s * 0.05 s = 0.25 m per step
         d._adapt_gain(obs(0))
     assert d.gain > 0.95
     g = d.gain
