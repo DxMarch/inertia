@@ -15,7 +15,10 @@ from . import cv_planner
 
 DEFAULTS = {"speed_cap": 5.4, "lost_speed": 1.5, "policy": "cv",
             # Learned policy only: weight of the new steering value in an EMA, and max change per step.
-            "steer_ema": 0.5, "steer_rate": 0.25}
+            "steer_ema": 0.5, "steer_rate": 0.25,
+            # Learned policy only: multiplier on the predicted target speed (before grip scaling and
+            # the speed_cap clamp). The training experts never exceed 5.4 m/s; the sim allows 8.
+            "speed_gain": 1.0}
 
 
 class Driver:
@@ -66,7 +69,7 @@ class Driver:
         rate = self.config["steer_rate"]
         steer = min(max(steer, self.last_steer - rate), self.last_steer + rate)
         self.last_steer = steer
-        return steer, speed
+        return steer, speed * self.config["speed_gain"]
 
     def _drive_cv(self, observation):
         distances, _ = cv_planner._centerline(observation.frame)
