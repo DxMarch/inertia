@@ -247,7 +247,7 @@ def run_race(
     """
     rng = np.random.default_rng(config.seed)
     track = RaceTrack.load(config.track)
-    look = Look.sample(rng) if config.random_look else Look()
+    look = Look.sample(rng, "dataset") if config.random_look else Look.dataset()
     info = race_info(config, track)
     n = config.opponents + 1
     ego = max(0, min(config.grid_slot, n - 1))
