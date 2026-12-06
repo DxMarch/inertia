@@ -9,11 +9,14 @@ from typing import Any
 
 import numpy as np
 import torch
+from simulation.grand_prix.circuits import EVENT_TRACKS
 from simulation.grand_prix.policy import Action, Observation
 from torch import Tensor
 from torch.distributions import Normal
 
 from inertia.perception.garage_policy import ActorCritic, Driver, camera_features, controls, traffic_features
+from inertia.perception.race_lines import Driver as ResidualDriver
+from inertia.perception.race_lines import residual_action
 from inertia.racesim.pit import SERVER_PHASES
 from inertia.racesim.race import Car, RaceConfig, run_race
 from inertia.training.dataset import TRAIN_TRACKS, Shard
@@ -143,6 +146,11 @@ class Collector(Driver):
         super().__init__()
         self.model, self.device, self.episode = model, device, episode
 
+    def action(self, observation: Observation, latent: Tensor) -> Action:
+        steering, speed = controls(latent).tolist()
+        request, compound = self._pit(observation)
+        return Action(steering, speed, request, compound)
+
     def choose_starting_tyre(self, race_info: Mapping[str, Any]) -> str:
         self.episode.finish_distance = float(race_info["track_length_m"]) * int(race_info["total_laps"])
         return super().choose_starting_tyre(race_info)
@@ -159,17 +167,21 @@ class Collector(Driver):
         dist = Normal(mean, self.model.std())
         latent = dist.sample()
         log_prob = dist.log_prob(latent).sum(-1)
-        packed = torch.cat((latent[0], controls(latent)[0], value, log_prob)).tolist()
+        packed = torch.cat((latent[0], value, log_prob)).tolist()
         self.episode.images.append(image)
         self.episode.speeds.append(observation.speed_mps)
         self.episode.traffic.append(traffic)
         self.episode.latent.append(packed[:2])
-        self.episode.values.append(packed[4])
-        self.episode.log_probs.append(packed[5])
+        self.episode.values.append(packed[2])
+        self.episode.log_probs.append(packed[3])
         situation = observation.situation
         self.episode.controlled.append(situation is None or situation.pit_status not in SERVER_PHASES)
-        request, compound = self._pit(observation)
-        return Action(packed[2], packed[3], request, compound)
+        return self.action(observation, latent[0])
+
+
+class ResidualCollector(Collector):
+    def action(self, observation: Observation, latent: Tensor) -> Action:
+        return residual_action(observation, latent, self._pit(observation))
 
 
 def ppo_update(
@@ -280,7 +292,67 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
     )
 
 
+def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> None:
+    verify_simulator()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = warm_start(shards, seed, device)
+    with torch.no_grad():
+        model.actor.weight.zero_()
+        model.actor.bias.zero_()
+    optimizer = torch.optim.Adam(model.parameters(), lr=3e-5)
+    races: list[dict[str, Any]] = []
+    metadata = weights_dir.parent / "training.json"
+    print(f"Residual PPO simulator: {SIM_TAG} {SIM_COMMIT}; device: {device}", flush=True)
+    for laps, opponents, difficulty in [(2, 1, "easy")] * 4 + [(3, 3, "medium")] * 8:
+        index = len(races)
+        track = EVENT_TRACKS[index % len(EVENT_TRACKS)]
+        config = RaceConfig(
+            track=track,
+            seed=seed + index,
+            laps=laps,
+            pit_window=(laps - 1, laps - 1),
+            opponents=opponents,
+            difficulty=difficulty,
+            grid_slot=opponents,
+            cutoff_s=450,
+            start_light_count=0,
+        )
+        ep = Episode(config.grid_slot)
+        result = run_race(ResidualCollector(model, device, ep), config, on_tick=ep.on_tick)
+        ep.finish(result)
+        ppo_update(model, optimizer, [ep], device)
+        races.append(
+            {
+                **result,
+                "seed": config.seed,
+                "difficulty": difficulty,
+                "ticks": len(ep.values),
+                "reward": sum(ep.rewards),
+            }
+        )
+        torch.save(model.state_dict(), weights_dir / "actor.pt")
+        metadata.write_text(
+            json.dumps(
+                {
+                    "simulator_tag": SIM_TAG,
+                    "simulator_commit": SIM_COMMIT,
+                    "simulator_tree_sha256": SIM_DIGEST,
+                    "device": str(device),
+                    "races": races,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        print(
+            f"Residual PPO {index + 1}/12 {track}: scores={result['scores']}, "
+            f"strikes={result['strikes']}, laps={result['laps_completed']}, reward={sum(ep.rewards):.1f}",
+            flush=True,
+        )
+
+
 POLICIES = (
     PolicySpec("garage-multicar-bc", Driver, train_bc),
     PolicySpec("garage-multicar-ppo", Driver, train_ppo),
+    PolicySpec("garage-residual-ppo", ResidualDriver, train_residual),
 )

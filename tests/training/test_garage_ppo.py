@@ -10,6 +10,33 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 @unittest.skipUnless(HAS_TORCH, "requires uv sync --group train")
 class GaragePPOTest(unittest.TestCase):
+    def test_residual_policy_starts_from_teacher_and_preserves_pit_request(self):
+        import torch
+        from simulation.grand_prix.policy import Observation
+
+        from inertia.perception.garage_policy import ActorCritic
+        from inertia.perception.race_lines import Driver, plan, residual_action
+        from inertia.training.policies import registry
+
+        observation = Observation(np.zeros((120, 160, 3), dtype=np.uint8), 3.0, 0, "race")
+        teacher = plan(observation)
+        action = residual_action(observation, torch.zeros(2), (True, "hard"))
+        self.assertEqual(action.steering_rad, teacher.steering_rad)
+        self.assertEqual(action.target_speed_mps, teacher.target_speed_mps)
+        self.assertTrue(action.pit_request)
+        self.assertEqual(action.pit_compound, "hard")
+        with tempfile.TemporaryDirectory() as folder:
+            weights = Path(folder)
+            model = ActorCritic()
+            with torch.no_grad():
+                model.actor.weight.zero_()
+                model.actor.bias.zero_()
+            torch.save(model.state_dict(), weights / "actor.pt")
+            driver = registry(["inertia.training.garage_ppo"])["garage-residual-ppo"].driver()
+            self.assertIsInstance(driver, Driver)
+            driver.load(weights)
+            self.assertEqual(driver.drive(observation), teacher)
+
     def test_tagged_simulator_digest_rejects_modified_tree(self):
         from inertia.training.garage_ppo import verify_simulator
 

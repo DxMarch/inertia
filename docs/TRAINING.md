@@ -147,6 +147,25 @@ sporting time penalties and fifth-strike disqualification, and rewards scoring
 a finish. The actor is not credited for server-controlled pit-lane steps.
 The artifact's `training.json` records the simulator pin and each race result.
 
+#### Residual PPO curriculum
+
+`garage-residual-ppo` reuses the garage-trained encoder and starts with a
+zero-output actor over a white-line camera planner with radar-based following
+distance. PPO learns bounded steering and speed corrections; the planner still
+caps following speed and the existing tyre strategy requests pit stops. The
+curriculum cycles through the four public circuits, first with one easy bot
+over two laps, then three medium bots over three laps. It verifies the same
+simulator tag, writes weights and race metrics after each update, and leaves
+the submission entry point unchanged. The local factory stages those weights,
+and the Modal factory publishes the completed artifact when training returns.
+
+```sh
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-residual-ppo --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo benchmark --race \
+    --policy garage-residual-ppo --policy garage-multicar-bc --cutoff 450 \
+    --lap-details data/residual-races.json
+```
+
 ## Evaluation
 
 Evaluate offline on Zandvoort, then drive local laps with our simulator
