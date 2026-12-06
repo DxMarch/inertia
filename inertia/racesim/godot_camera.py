@@ -246,7 +246,7 @@ class GodotCamera:
 
     def __post_init__(self) -> None:
         # A per-user cache (not the shared temp dir), keyed by the circuit's geometry as well as its name.
-        cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "inertia" / "racesim"
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "inertia" / "racesim"
         cache.mkdir(parents=True, exist_ok=True, mode=0o700)
         if cache.is_symlink() or cache.stat().st_uid != os.getuid():
             raise PermissionError(f"refusing scene cache {cache}: not a directory owned by this user")
