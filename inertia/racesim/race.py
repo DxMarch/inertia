@@ -128,18 +128,19 @@ class Car:
 
 
 def race_info(config: RaceConfig, track: RaceTrack, *, qualifying: bool = False) -> dict[str, Any]:
-    return {
+    info = {
         "track_length_m": track.length_m,
         "total_laps": config.laps,
         "track_degradation": config.track_degradation,
         "track_abrasion": config.track_abrasion,
         "available_compounds": ["soft", "medium", "hard"],
         "compounds": DEFAULT_COMPOUND_SPECS,
-        "pit_window_start_lap": config.pit_window[0],
-        "pit_window_end_lap": config.pit_window[1],
         "mandatory_pit": not qualifying,
         "mandatory_two_compounds": not qualifying,
     }
+    if not qualifying:
+        info.update(pit_window_start_lap=config.pit_window[0], pit_window_end_lap=config.pit_window[1])
+    return info
 
 
 def _act(car: Car, observation: Observation) -> Action:
