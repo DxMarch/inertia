@@ -104,6 +104,7 @@ class SportingRulesTest(unittest.TestCase):
         for now in (1.0, 1.2, 1.5, 3.0):
             self.move(car, 1.0, False, now, config, wall=True)
         self.assertEqual(car.wall_strikes, 2)
+        self.assertLess(abs(car.lateral), self.track.geometry.width_at(1.0)[0])
 
     def test_wall_hit_is_the_fifth_strike(self):
         config = RaceConfig()
