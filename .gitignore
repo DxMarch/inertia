@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Starter template
+/toy.weights.json
+/weights/
+*.npz
+*.zip
