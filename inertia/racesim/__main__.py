@@ -18,7 +18,7 @@ import cv2
 from simulation.grand_prix.circuits import EVENT_TRACKS, track_name
 
 from inertia.racesim.policies import load_policy
-from inertia.racesim.race import RaceConfig, run_race
+from inertia.racesim.race import QUALIFYING_DEADLINE_MS, RaceConfig, run_race
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -30,11 +30,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--laps", type=int, default=3)
     parser.add_argument("--opponents", type=int, default=3)
     parser.add_argument("--grid-slot", type=int, default=3)
+    parser.add_argument("--qualifying-laps", type=int, default=0, help="solo timed laps per car to set the grid")
+    parser.add_argument("--qualifying-deadline-ms", type=float, default=QUALIFYING_DEADLINE_MS, help="0 = off")
     parser.add_argument("--opponent-speeds", type=float, nargs="+", default=[4.6, 4.8, 5.0])
     parser.add_argument("--pit-window", type=int, nargs=2, default=None, help="first and last lap (default 2..laps-1)")
     parser.add_argument("--wear-scale", type=float, default=None, help="tyre wear multiplier (default 10 / laps)")
     parser.add_argument("--deadline-ms", type=float, default=0.0, help="retire on the first slower action (0 = off)")
     parser.add_argument("--max-strikes", type=int, default=5, help="strikes before a black flag")
+    parser.add_argument(
+        "--track-limit-penalty-threshold", type=int, default=3, help="breaches before a penalty (0 = off)"
+    )
+    parser.add_argument("--track-limit-penalty-s", type=float, default=5.0, help="time penalty added to classification")
     parser.add_argument("--keep-retired", action="store_true", help="retired cars stay on track as obstacles")
     parser.add_argument("--opponent-policy", type=Path, help="race copies of this driver instead of scripted cars")
     parser.add_argument("--opponent-entry-point", default="driver:Drive")
@@ -47,7 +53,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fixed-look", action="store_true", help="default colours instead of a random look")
     parser.add_argument("--video", type=Path, help="write the onboard camera to this .mp4")
     args = parser.parse_args(argv)
-    owner = load_policy(args.policy, args.entry_point, args.weights_dir)
+    if args.qualifying_laps < 0 or args.qualifying_deadline_ms < 0:
+        parser.error("qualifying laps and deadline must be nonnegative")
+    if args.track_limit_penalty_threshold < 0 or args.track_limit_penalty_s < 0:
+        parser.error("track limit penalty threshold and time must be nonnegative")
+
+    def owner_factory():
+        return load_policy(args.policy, args.entry_point, args.weights_dir)
+
+    owner = owner_factory()
     opponent_factory = None
     if args.opponent_policy:
 
@@ -70,6 +84,10 @@ def main(argv: list[str] | None = None) -> int:
         renderer=args.renderer,
         wear_scale=args.wear_scale if args.wear_scale is not None else 10.0 / args.laps,
         opponent_noise=not args.no_opponent_noise,
+        qualifying_laps=args.qualifying_laps,
+        qualifying_deadline_ms=args.qualifying_deadline_ms,
+        track_limit_penalty_threshold=args.track_limit_penalty_threshold,
+        track_limit_penalty_s=args.track_limit_penalty_s,
     )
     writer = None
     if args.video:
@@ -80,7 +98,9 @@ def main(argv: list[str] | None = None) -> int:
             writer.write(frame[:, :, ::-1])
 
     try:
-        result = run_race(owner, config, opponent_factory=opponent_factory, on_frame=record)
+        result = run_race(
+            owner, config, opponent_factory=opponent_factory, qualifying_driver_factory=owner_factory, on_frame=record
+        )
     finally:
         if writer is not None:
             writer.release()
