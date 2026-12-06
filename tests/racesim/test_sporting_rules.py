@@ -64,8 +64,8 @@ class SportingRulesTest(unittest.TestCase):
                 for i in range(1, 9):
                     self.move(car, i, i % 2 == 1, float(i), config)
                 _retire(other, "deadline", config)
-                agents = [SimpleNamespace(state=np.zeros(7)) for _ in range(2)]
-                _contacts([car, other], agents, SimpleNamespace(collision_idx=[1, 0]), config, 10.0)
+                agents = [SimpleNamespace(state=np.zeros(7), params={"length": 0.58, "width": 0.31}) for _ in range(2)]
+                _contacts([car, other], agents, config, 10.0)
                 self.assertEqual(car.strikes, 4 + keep_retired)
                 self.assertEqual(car.contact_strikes, int(keep_retired))
                 self.assertEqual(car.retired, "black_flag" if keep_retired else None)
