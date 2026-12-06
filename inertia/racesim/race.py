@@ -5,9 +5,8 @@ What is modelled, and how closely (see docs/RACESIM.md):
   * Physics: f1tenth single-track model and the organizers' runoff surfaces, as in `gp-sim lap`.
   * Camera: `RaceCamera` (NumPy) or `GodotCamera` (Godot 4), the server-style 320×240 view with opponents drawn in.
   * Tyres: wear per metre (more in corners) and grip from the compound specs in `race_info`.
-  * Pit stops: a request is taken at the next start-line crossing inside the pit window; the car
-    drives a pit lane beside the start straight at the speed limit, stops in the box, changes tyres
-    and rejoins (one or two stops).
+  * Pit stops: inside the pit window a request takes the car into a pit lane along the venue's
+    pit building at the speed limit; it stops in the box, changes tyres and rejoins (one or two stops).
   * Slipstream and dirty air from the time gap to the car ahead; contact adds damage and slows the rear car.
   * Latency: every drive() call is timed; with a deadline set, the first slower action retires the car.
   * Strikes: track-limit excursions and contacts; `max_strikes` (5) means a black flag.
@@ -36,10 +35,10 @@ from inertia.racesim.camera import CAR_COLOURS, CarPose, Look, RaceCamera
 from inertia.racesim.expert import Expert, Noise
 from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.track import RaceTrack
+from inertia.racesim.venue import RAMP_M, pit_lane
 from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear, choose_pit_compound
 
 WEAR_PER_M = 0.00022 * 1.35
-PIT_LANE_OFFSET_M = 0.9  # pit lane centre beyond the right-hand track edge
 CONTACT_GAP_S = 1.0
 CAR_LENGTH_M = 0.58  # f1tenth body length
 FOLLOW_HEADWAY_S = 0.35  # scripted cars keep this time gap (plus 0.25 m) to a car directly ahead
@@ -58,7 +57,6 @@ class RaceConfig:
     track_degradation: float = 1.0
     track_abrasion: float = 1.0
     pit_window: tuple[int, int] = (2, 9)
-    pit_lane_m: float = 40.0  # pit lane from the start line, box halfway along
     pit_speed_mps: float = 2.0  # pit-lane speed limit
     pit_box_s: float = 2.5  # stationary time in the box
     deadline_ms: float = 0.0  # retire on the first slower action, as the server does; 0 = off (local CPU != H100)
@@ -95,7 +93,6 @@ class Car:
     pit_requested: bool = False
     pit_compound: str | None = None
     pit_until: float | None = None  # set (to inf) while the car is in the pit lane
-    pit_entry_s: float = 0.0
     pit_progress: float = 0.0
     pit_lateral: float = 0.0
     box_until: float | None = None
@@ -392,15 +389,15 @@ def _bot_pit(car: Car, lap: int, config: RaceConfig, length: float) -> None:
 
 
 def _pit_lane(car: Car, agent, track: RaceTrack, config: RaceConfig, now: float, dt: float) -> None:
-    """Drive the pit lane beside the start straight at the speed limit, stop in the box, rejoin."""
-    g, state = track.geometry, agent.state
+    """Drive the pit lane along the pit building at the speed limit, stop in the box, rejoin."""
+    g, state, lane = track.geometry, agent.state, pit_lane(track)
     boxed = car.box_until is not None and now < car.box_until
     if not boxed:
         car.box_until = None
         step = config.pit_speed_mps * dt
         car.pit_progress += step
         car.travelled += step
-        if not car.pit_served and car.pit_progress >= config.pit_lane_m / 2:
+        if not car.pit_served and car.pit_progress >= lane.box_m:
             car.compound = car.pit_compound or car.compound
             car.compounds_used.append(car.compound)
             car.wear = 0.0
@@ -410,14 +407,13 @@ def _pit_lane(car: Car, agent, track: RaceTrack, config: RaceConfig, now: float,
             car.pit_served = True
             car.box_until = now + config.pit_box_s
             boxed = True
-    s = (car.pit_entry_s + car.pit_progress) % track.length_m
-    lane = -(g.width_at(s)[0] + PIT_LANE_OFFSET_M)
-    blend = max(0.0, min(1.0, car.pit_progress / 6.0, (config.pit_lane_m - car.pit_progress) / 6.0))
-    x, y, yaw = g.point_at(s, car.pit_lateral * (1 - blend) + lane * blend)
+    s = (lane.entry_s + car.pit_progress) % track.length_m
+    blend = max(0.0, min(1.0, car.pit_progress / RAMP_M, (lane.length_m - car.pit_progress) / RAMP_M))
+    x, y, yaw = g.point_at(s, car.pit_lateral * (1 - blend) + lane.lateral_m * blend)
     state[0], state[1], state[4] = x, y, yaw
     state[2] = state[5] = state[6] = 0.0
     state[3] = 0.0 if boxed else config.pit_speed_mps
-    if car.pit_progress >= config.pit_lane_m:
+    if car.pit_progress >= lane.length_m:
         car.pit_until = None
 
 
@@ -483,14 +479,16 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     if outside and not car.off_track:
         _strike(car, config)
     car.off_track = outside
-    crossed = math.floor(car.travelled / length) > math.floor(before / length) and car.travelled > 0
-    lap = car.lap(length)
+    lane = pit_lane(track)
+    entry = math.floor((car.travelled - lane.entry_s) / length) > math.floor((before - lane.entry_s) / length)
+    lap = max(1, int((car.travelled + lane.box_m) // length) + 1)  # the lap the car reaches the box on
     window = (
         config.pit_window[0] <= lap - 1 <= config.pit_window[1] or config.pit_window[0] <= lap <= config.pit_window[1]
     )
-    if crossed and car.pit_requested and window and car.stops < MAX_STOPS and car.travelled < config.laps * length:
+    finishing = car.travelled + lane.length_m >= config.laps * length
+    if entry and car.travelled > 0 and car.pit_requested and window and car.stops < MAX_STOPS and not finishing:
         car.pit_until = math.inf
-        car.pit_entry_s, car.pit_progress, car.pit_lateral, car.pit_served = car.station, 0.0, car.lateral, False
+        car.pit_progress, car.pit_lateral, car.pit_served = 0.0, car.lateral, False
     if bool(getattr(agent, "in_collision", False)):
         car.damage = min(1.0, car.damage + 0.2)
         car.contact_strikes += 1

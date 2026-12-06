@@ -1,9 +1,9 @@
 """Onboard camera rendered by Godot 4, like the race server, instead of the NumPy approximation.
 
 The circuit is built from the public map (road, white edge lines, red and white kerbs, run-off
-surfaces, barriers as walls, hills) and handed to `godot/server.gd`, which renders one frame per
-request over a local socket. Godot runs its OpenGL renderer, so it works on a GPU or on CPU through
-Mesa's llvmpipe; without a display it is started under `xvfb-run`.
+surfaces and the pit lane, with grass, hills and sky around it) and handed to `godot/server.gd`,
+which renders one frame per request over a local socket. Godot runs its OpenGL renderer, so it
+works on a GPU or on CPU through Mesa's llvmpipe; without a display it runs under `xvfb-run`.
 """
 
 from __future__ import annotations
@@ -22,15 +22,16 @@ from pathlib import Path
 
 import numpy as np
 
-from inertia.racesim.camera import BARRIER_COLOURS, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
+from inertia.racesim.camera import KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
 from inertia.racesim.track import RaceTrack
+from inertia.racesim.venue import RAMP_M, pit_lane
 
 PROJECT = Path(__file__).with_name("godot")
 GRASS = (92, 132, 62)
 TARMAC = (78, 78, 82)
 LINE = (236, 236, 234)
 LINE_WIDTH_M = 0.035
-WALL_HEIGHT_M = 0.14
+SCENE_VERSION = 3  # bump when build_scene changes, to refresh cached scenes
 
 
 def find_godot() -> str:
@@ -64,7 +65,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     g, runoff = track.geometry, track.runoff
     stations = np.arange(0.0, g.length_m, step).tolist()
     segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1).tolist()
-    surface, walls = _Mesh(), _Mesh(0.7)
+    surface = _Mesh()
 
     def at(s: float, lateral: float, z: float = 0.0) -> tuple[float, float, float]:
         x, y, _ = g.point_at(s % g.length_m, lateral)
@@ -110,13 +111,30 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
                     colour,
                 )
                 inner = outer
-            wall = BARRIER_COLOURS[profile.barrier]
-            dim = 0.9 if (k // 4) % 2 else 1.0
-            shade = (int(wall[0] * dim), int(wall[1] * dim), int(wall[2] * dim))
-            lateral = sign * (inner + 0.02)
-            walls.quad(
-                at(s0, lateral), at(s1, lateral), at(s1, lateral, WALL_HEIGHT_M), at(s0, lateral, WALL_HEIGHT_M), shade
-            )
+
+    lane = pit_lane(track)
+    lane_side = 1.0 if lane.lateral_m > 0 else -1.0
+    edge = 0 if lane_side < 0 else 1
+    for k in range(int(lane.length_m / step)):
+        s0, s1 = lane.entry_s + k * step, lane.entry_s + (k + 1) * step
+        progress = (k + 0.5) * step
+        blend = max(0.0, min(1.0, progress / RAMP_M, (lane.length_m - progress) / RAMP_M))
+        road = float(g.width_at(s0 % g.length_m)[edge])
+        outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
+        surface.quad(
+            at(s0, lane_side * road, 0.001),
+            at(s1, lane_side * road, 0.001),
+            at(s1, lane_side * outer, 0.001),
+            at(s0, lane_side * outer, 0.001),
+            TARMAC,
+        )
+        surface.quad(
+            at(s0, lane_side * outer, 0.002),
+            at(s1, lane_side * outer, 0.002),
+            at(s1, lane_side * (outer + LINE_WIDTH_M), 0.002),
+            at(s0, lane_side * (outer + LINE_WIDTH_M), 0.002),
+            LINE,
+        )
     ground = _Mesh(1.0)
     xs, ys = g.xs, g.ys
     cx, cy = float(xs.mean()), float(ys.mean())
@@ -143,7 +161,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
             (cx + radius * math.cos(a1), cy + radius * math.sin(a1)),
         )
         hills.quad((*p0, -0.01), (*p1, -0.01), (*p1, max(h1, 1.0)), (*p0, max(h0, 1.0)), (84, 112, 62))
-    return [ground.as_json(), surface.as_json(), walls.as_json(), hills.as_json()]
+    return [ground.as_json(), surface.as_json(), hills.as_json()]
 
 
 @dataclass
@@ -164,7 +182,7 @@ class GodotCamera:
     def __post_init__(self) -> None:
         cache = Path(tempfile.gettempdir()) / "inertia-racesim"
         cache.mkdir(exist_ok=True)
-        scene = cache / f"{self.track.name}-{self.seed}.json"
+        scene = cache / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}.json"
         if not scene.exists():
             payload = {
                 "meshes": build_scene(self.track, self.seed),
@@ -184,7 +202,10 @@ class GodotCamera:
                 cam_height=self.cam_height,
                 pitch_deg=self.pitch_deg,
             )
-            scene = cache / f"{self.track.name}-{self.seed}-{self.width}x{self.height}-{self.cam_height}.json"
+            scene = (
+                cache
+                / f"{self.track.name}-{self.seed}-v{SCENE_VERSION}-{self.width}x{self.height}-{self.cam_height}.json"
+            )
             scene.write_text(json.dumps(payload))
         port = self.port or _free_port()
         command = [

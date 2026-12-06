@@ -34,13 +34,15 @@ surfaces and track-limit test. Everything below is added on top.
 
 ## Camera
 
-Matched to the server's 3D Godot scene (GP1 replay and portal screenshots): dark uniform
-tarmac, white edge lines, red and white kerbs, speckled gravel, concrete and asphalt run-off
-and barriers from the map's runoff profiles, green grass, hills and a cloudy sky.
+Matched to the server's 3D Godot scene (GP1 replay and portal screenshots), road and kerbs
+only: dark uniform tarmac, white edge lines, red and white kerbs, speckled gravel, concrete
+and asphalt run-off from the map's runoff profiles, the pit lane, green grass, hills and a
+cloudy sky. No buildings, grandstands or barrier walls are drawn.
 
 - `--renderer godot` renders with Godot 4 itself (`inertia/racesim/godot/`): the circuit is
   built from the public map and drawn by a render server over a local socket. It needs a
-  Godot 4 binary (`INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`) and runs on CPU
+  Godot 4 binary (`INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`; the organizers
+  pin 4.6.3-stable) and runs on CPU
   through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
   starts under `xvfb-run`.
 - The default NumPy renderer approximates the same look in about 25 ms. `Look.dataset()`
@@ -89,10 +91,12 @@ against practice telemetry:
 - Tyre wear and grip use the compound specs and wear rate from
   `inertia/strategy/tyre_strategy.py`. `--wear-scale` (default 10 ÷ laps) makes a short
   race wear tyres as much as a 10-lap one.
-- A pit request is taken when the car next crosses the start line inside the pit window
-  (one or two stops). The car then drives a 40 m pit lane beside the start straight at
-  2 m/s, stops 2.5 s in the box halfway along, and rejoins on the requested compound: about
-  14 s lost on Spielberg. The real pit-lane geometry and limits are unknown.
+- Inside the pit window, a pending request takes the car into the pit lane at its entry
+  (one or two stops). The lane runs along the pit building from the portal's venue data
+  (`inertia/racesim/data/venues.json`, from the portal's circuit sources) with 6 m entry and
+  exit ramps, on the building's side of the start straight. The car drives it at 2 m/s,
+  stops 2.5 s in the box halfway along, and rejoins on the requested compound: about 15 s
+  lost at Spielberg. The real pit-lane speed, dwell and geometry are unknown.
   `pit_status` is `none`, `requested` or `in_pit`; the real values are unknown.
 - Opponents follow an offset centreline with a grip-limited speed profile (4.6–5.0 m/s).
 - Contact between cars adds 5% damage, slows the rear car to 90% of the front car's speed and

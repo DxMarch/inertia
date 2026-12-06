@@ -63,11 +63,12 @@ class PitLaneTest(unittest.TestCase):
 
         from inertia.racesim.race import Car, RaceConfig, _pit_lane
         from inertia.racesim.track import RaceTrack
+        from inertia.racesim.venue import pit_lane
 
         track, config = RaceTrack.load("Spielberg"), RaceConfig(track="Spielberg")
         car = Car(0, (255, 0, 0), "medium")
         car.pit_requested, car.pit_compound, car.wear = True, "hard", 0.5
-        car.pit_until, car.pit_entry_s = math.inf, 0.0
+        car.pit_until = math.inf
         agent = types.SimpleNamespace(state=np.zeros(7))
         t, dt, stopped = 0.0, 0.01, 0.0
         while car.pit_until is not None and t < 60:
@@ -77,5 +78,5 @@ class PitLaneTest(unittest.TestCase):
         self.assertIsNone(car.pit_until)
         self.assertEqual((car.stops, car.compound, car.wear), (1, "hard", 0.0))
         self.assertAlmostEqual(stopped, config.pit_box_s, delta=0.05)
-        expected = config.pit_lane_m / config.pit_speed_mps + config.pit_box_s
+        expected = pit_lane(track).length_m / config.pit_speed_mps + config.pit_box_s
         self.assertAlmostEqual(t, expected, delta=0.1)
