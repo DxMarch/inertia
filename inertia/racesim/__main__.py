@@ -1,9 +1,12 @@
 """Race our driver locally against map-aware opponents with the Godot-style camera.
 
     uv run python -m inertia.racesim --track spielberg --policy . [--weights-dir DIR] [--laps 3]
-        [--opponents 3] [--grid-slot 3] [--video race.mp4] [--deadline-ms 50]
+        [--opponents 3] [--grid-slot 3] [--video race.mp4] [--deadline-ms 0]
+        [--opponent-policy DIR [--opponent-entry-point driver:Drive] [--opponent-weights-dir DIR]]
 
-Prints a JSON summary. `--video` writes the onboard frames at 20 fps.
+Opponents are noisy scripted cars unless `--opponent-policy` names a driver to race against
+(our own, an older checkpoint, or a teacher). Prints a JSON summary. `--video` writes our
+onboard frames at 20 fps.
 """
 
 import argparse
@@ -13,8 +16,8 @@ from pathlib import Path
 
 import cv2
 from simulation.grand_prix.circuits import EVENT_TRACKS, track_name
-from simulation.grand_prix.cli import load_driver
 
+from inertia.racesim.policies import load_policy
 from inertia.racesim.race import RaceConfig, run_race
 
 
@@ -30,15 +33,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--opponent-speeds", type=float, nargs="+", default=[4.6, 4.8, 5.0])
     parser.add_argument("--pit-window", type=int, nargs=2, default=None, help="first and last lap (default 2..laps-1)")
     parser.add_argument("--wear-scale", type=float, default=None, help="tyre wear multiplier (default 10 / laps)")
-    parser.add_argument("--deadline-ms", type=float, default=50.0, help="0 disables the action deadline")
+    parser.add_argument("--deadline-ms", type=float, default=0.0, help="drop actions slower than this (0 = off)")
+    parser.add_argument("--opponent-policy", type=Path, help="race copies of this driver instead of scripted cars")
+    parser.add_argument("--opponent-entry-point", default="driver:Drive")
+    parser.add_argument("--opponent-weights-dir", type=Path)
+    parser.add_argument("--no-opponent-noise", action="store_true", help="scripted cars drive perfectly")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--fixed-look", action="store_true", help="default colours instead of a random look")
     parser.add_argument("--video", type=Path, help="write the onboard camera to this .mp4")
     args = parser.parse_args(argv)
-    driver = load_driver(
-        args.policy.resolve(), args.entry_point, args.weights_dir.resolve() if args.weights_dir else None
-    )
-    owner = getattr(driver, "__self__", driver)  # load_driver returns the bound drive method
+    owner = load_policy(args.policy, args.entry_point, args.weights_dir)
+    opponent_factory = None
+    if args.opponent_policy:
+
+        def opponent_factory():
+            return load_policy(args.opponent_policy, args.opponent_entry_point, args.opponent_weights_dir)
+
     config = RaceConfig(
         track=track_name(args.track),
         laps=args.laps,
@@ -50,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
         deadline_ms=args.deadline_ms,
         random_look=not args.fixed_look,
         wear_scale=args.wear_scale if args.wear_scale is not None else 10.0 / args.laps,
+        opponent_noise=not args.no_opponent_noise,
     )
     writer = None
     if args.video:
@@ -60,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
             writer.write(frame[:, :, ::-1])
 
     try:
-        result = run_race(owner, config, on_frame=record)
+        result = run_race(owner, config, opponent_factory=opponent_factory, on_frame=record)
     finally:
         if writer is not None:
             writer.release()

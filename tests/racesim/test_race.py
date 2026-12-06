@@ -35,5 +35,20 @@ class RaceTest(unittest.TestCase):
         self.assertFalse(result["scores"])  # no pit stop
 
 
+class PolicyOpponentTest(unittest.TestCase):
+    def test_every_policy_car_gets_its_own_observations(self):
+        made: list[SlowDriver] = []
+
+        def factory():
+            made.append(SlowDriver())
+            return made[-1]
+
+        result = run_race(SlowDriver(), RaceConfig(track="Spielberg", laps=3, cutoff_s=1.0), opponent_factory=factory)
+        self.assertEqual(len(made), 3)
+        self.assertTrue(all(driver.observations for driver in made))
+        self.assertIn("opponent_latency_ms", result)
+        self.assertTrue(all(row["policy"] for row in result["classification"]))
+
+
 if __name__ == "__main__":
     unittest.main()
