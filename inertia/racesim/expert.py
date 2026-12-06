@@ -233,6 +233,7 @@ class Expert:
         lookahead = max(0.6, 0.3 * speed + 0.4)
         target_speed = float(self.profile[self.track.profile_index(station)]) * self.pace
         shift = self.wander
+        traffic_shift = 0.0
         if traffic:
             target_speed, traffic_shift = self._traffic(station, lateral, speed, target_speed, traffic)
             shift += traffic_shift
@@ -242,7 +243,7 @@ class Expert:
             target_speed *= 0.5
         if self._recovering(station, yaw, lateral):
             lookahead = 1.0
-            shift = -self._offset(station + lookahead)  # aim back at the centreline
+            shift = traffic_shift - self._offset(station + lookahead)  # centreline, clear of cars alongside
             behind = [t for t in traffic or [] if -3.0 < t.gap_m < 0 and t.speed > speed]
             target_speed = min(target_speed, 0.3 if behind else RECOVERY_SPEED_MPS)  # let traffic by first
         s_target = station + lookahead
