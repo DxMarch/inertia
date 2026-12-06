@@ -62,6 +62,7 @@ DAMAGE_PER_MPS = 0.04  # damage per m/s of closing speed (a 5 m/s hit ~ a wall h
 MIN_IMPACT_MPS = 0.5  # slower touches (leaning on or shoving a car) add no damage
 CAR_LENGTH_M = 0.58  # f1tenth body length
 FOLLOW_HEADWAY_S = 0.35  # scripted cars keep this time gap (plus 0.25 m) to a car directly ahead
+WAKE_WIDTH_M = 0.31  # a car ahead tows or disturbs only within one car width of our line
 MAX_SPEED_MPS = 8.0  # the server's cap on target speed
 MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
@@ -616,7 +617,8 @@ def _gap_ahead_s(car: Car, cars: list[Car], speeds: np.ndarray, length: float) -
         if other is car or not _on_track(other):
             continue
         gap = (other.travelled - car.travelled) % length - 0.58
-        if 0 < gap < 8 and (best is None or gap < best):
+        in_wake = abs(other.lateral - car.lateral) < WAKE_WIDTH_M
+        if in_wake and 0 < gap < 8 and (best is None or gap < best):
             best = gap
     if best is None:
         return None
