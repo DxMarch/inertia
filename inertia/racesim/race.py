@@ -57,6 +57,7 @@ from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear
 WEAR_PER_M_SHORT, WEAR_PER_M_LONG, SHORT_RACE_LAPS = 0.0005, 0.00022, 8
 WEAR_LATERAL_BASE, WEAR_LATERAL_LOAD = 1.337, 0.238
 CONTACT_GAP_S = 1.0
+WALL_CLEARANCE_M = 0.2  # a car that hits the wall is put back this far inside the road edge (assumption)
 RESTITUTION = 0.2  # car-to-car impacts: share of the closing speed that bounces back
 DAMAGE_PER_MPS = 0.04  # damage per m/s of closing speed (a 5 m/s hit ~ a wall hit's 20%)
 MIN_IMPACT_MPS = 0.5  # slower touches (leaning on or shoving a car) add no damage
@@ -153,6 +154,7 @@ class Car:
     finished_at: float | None = None
     retired: str | None = None
     contact: dict[int, float] = field(default_factory=dict)  # partner -> last time touching
+    last_wall_hit: float = -math.inf
     control: tuple[float, float] = (0.0, 0.0)
     act: Callable[[Observation], Any] | None = None
     history: FrameHistory = field(default_factory=FrameHistory)
@@ -354,6 +356,7 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None,
         },
     )
     track.runoff.install(env)
+    _keep_heading_on_wall_hits(env)
     agents = env.unwrapped.sim.agents  # type: ignore[attr-defined]
     base_params = [dict(a.params) for a in agents]
     interval = round(1 / (PHYSICS_DT * CONTROL_HZ))
@@ -700,12 +703,33 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     ):
         car.pit_status = "approach"
     if car.retired is None and bool(getattr(agent, "in_collision", False)):
-        car.damage = min(1.0, car.damage + 0.2)
-        car.contact_strikes += 1
-        _strike(car, config)
         agent.in_collision = False
-        if car.damage >= 1.0:
-            _retire(car, "damage", config)
+        if now - car.last_wall_hit > CONTACT_GAP_S:  # touching the wall again within it is the same incident
+            car.damage = min(1.0, car.damage + 0.2)
+            car.contact_strikes += 1
+            _strike(car, config)
+            if car.damage >= 1.0:
+                _retire(car, "damage", config)
+        car.last_wall_hit = now
+        # Back off the wall onto the road edge, or f1tenth's wall check keeps stopping the car there.
+        right, left = (float(w) for w in g.width_at(car.station))
+        lateral = min(max(car.lateral, WALL_CLEARANCE_M - right), left - WALL_CLEARANCE_M)
+        agent.state[0], agent.state[1], _ = g.point_at(car.station, lateral)
+
+
+def _keep_heading_on_wall_hits(env) -> None:
+    """f1tenth stops a car at the wall by zeroing its state from index 3 on, heading included, which
+    turns the car to face +x and sends it round the circuit backwards. Keep the heading; it still stops."""
+    for agent in env.unwrapped.sim.agents:
+        check = agent.check_ttc
+
+        def check_keeping_heading(scan, agent=agent, check=check):
+            yaw = float(agent.state[4])
+            hit = check(scan)
+            agent.state[4] = yaw
+            return hit
+
+        agent.check_ttc = check_keeping_heading
 
 
 def _sl(g, x: float, y: float, segment: int) -> tuple[float, float]:
