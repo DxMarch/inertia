@@ -15,13 +15,20 @@ keeping, but never edit it without the team's explicit approval.
   Run everything with `uv run`. Don't use pip, venv or requirements.txt.
 - Python 3.12 and PyTorch 2.6.0 match the official worker image. Don't change
   these pins without a reason.
-- `simulation.grand_prix.*` comes from the organizers' public simulator
-  (`cognition-grand-prix-sim`, dev group). Run solo laps with
-  `uv run gp-sim lap --track <circuit> --policy . --weights-dir <dir>`. Its CPU
-  renderer looks different from the race's Godot camera, and it has no pits,
-  tyres or opponents; portal practice is still the official check. Model input
-  is always 160×120: average Godot's 320×240 frames down 2×. Never create a
-  `simulation/` folder at the repo root.
+- Test drivers in our simulator, `inertia/sim/` (see docs/SIMULATOR.md), which
+  recreates the private race server: its Godot camera, tyres, pit lane and
+  damage. Install Godot once with `uv run python -m inertia.sim godot-install`
+  (it runs under `xvfb-run` without a display; `GODOT_BIN` overrides the binary).
+  Run solo laps with `uv run python -m inertia.sim lap --track <circuit>
+  --weights-dir <dir>` and races with `uv run python -m inertia.sim race
+  --track <circuit> --laps <n> --video <file>.mp4`. Opponents are not
+  simulated yet, and portal practice is still the official check.
+- The organizers' public simulator (`cognition-grand-prix-sim`, dev group) is a
+  library only: physics, circuits, runoff and `simulation.grand_prix.*` (the
+  policy types the official runner also provides). Don't use its `gp-sim lap`
+  or its CPU camera to evaluate drivers; `--camera cpu` is for bulk data and
+  unit tests. Never create a `simulation/` folder at the repo root.
+- Model input is always 160×120: average Godot's 320×240 frames down 2×.
 - There is no team GPU. Train on Modal for now (each member has credits on
   their own workspace), but keep training code runnable on a local GPU too.
 

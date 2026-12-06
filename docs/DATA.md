@@ -7,8 +7,8 @@ Add new findings here, with how they were measured.
 
 | Camera | Where | Size | Look |
 | --- | --- | --- | --- |
-| Godot | Competition (portal, qualifying, race) and most of the dataset | 320×240 | Soft blotchy textures, thin cream edge lines; no kerbs in the dataset, kerbs on the race server |
-| CPU renderer | Local `gp-sim` and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
+| Godot | Competition (portal, qualifying, race), most of the dataset, and our simulator | 320×240 | Soft blotchy textures, thin cream edge lines; no kerbs in the dataset, kerbs on the race server |
+| CPU renderer | The public simulator, our `--camera cpu`, and the dataset's `race_overtake` shards | 160×120 | Pixelated road, red-and-white kerbs, bright green grass |
 
 - **The race server's build differs from the dataset's:** round 1 showed
   red-and-white kerbs in corners and scenery (trees, stands, fences) that the
@@ -20,9 +20,8 @@ Add new findings here, with how they were measured.
 - **Model input is always 160×120.** 320×240 is exactly 2× 160×120, so we
   average Godot frames over 2×2 blocks and use local frames as they are. The
   difference that matters is how each renderer draws the track.
-- The local simulator could render 320×240 through `TimeTrialConfig.image_width`
-  and `image_height`, but `gp-sim lap` doesn't expose them, and the style stays the same.
-- The local and `race_overtake` frames come from the same renderer: their mean RGB
+- Our simulator renders either camera at any size (`--size 320x240`).
+- The CPU-renderer and `race_overtake` frames come from the same renderer: their mean RGB
   is (92, 111, 137) and (96, 113, 138).
 
 ## Image content
@@ -129,7 +128,7 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
   release pinned in the template (SHA-256 and size). The copy on the team's Modal
   volume matches too (December 2026).
 - **Skip `race_overtake` images for Godot training:** they are the CPU renderer.
-  They are useful for renderer-robust training together with local `gp-sim` data.
+  They are useful for renderer-robust training together with `--camera cpu` data.
 - **Steering labels are consistent:** always within ±0.4 rad, centred on 0.
 - **Target speed depends on the teacher,** not the track: caps of 3.2
   (`crash_recovery`, `demo_vision_lap`), 4.9 (`race_overtake`), 5.05
@@ -150,7 +149,7 @@ See [TRAINING.md](TRAINING.md) for the release, shard list and split.
 
 ## Local laps
 
-Baseline `driver:Drive` (`cv_planner` steering), `uv run gp-sim lap`, default seed:
+Baseline `driver:Drive` (`cv_planner` steering) on the public simulator's CPU camera, default seed:
 
 | Circuit | Length | Lap | Excursions |
 | --- | --- | --- | --- |

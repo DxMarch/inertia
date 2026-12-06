@@ -12,7 +12,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -33,9 +33,21 @@ jobs:
       - name: Mypy
         run: uv run mypy
 
+      # Godot 4.6.3 for the race camera (inertia/sim/godot), cached between runs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/inertia/godot
+          key: godot-4.6.3-stable
+
+      - name: Install Godot
+        run: |
+          sudo apt-get install -y xvfb
+          uv run python -m inertia.sim godot-install
+
       - name: Unit tests
         run: uv run python -m unittest
 
-      # A full solo lap of our driver:Drive in the organizers' public simulator.
+      # A full solo lap of our driver:Drive in our simulator on the Godot camera.
+      # dataset style: cv_planner can't yet lap the race style (docs/SIMULATOR.md).
       - name: Local lap (Spielberg)
-        run: uv run gp-sim lap --track spielberg --policy .
+        run: uv run python -m inertia.sim lap --track spielberg --style dataset

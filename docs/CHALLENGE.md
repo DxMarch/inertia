@@ -52,10 +52,11 @@ and its race runs live during the last pitch slot.
 ## What we have
 
 - **Training data:** the garage dataset (see [TRAINING.md](TRAINING.md)).
-- **Testing:** local solo laps on the four public circuits with the public
-  simulator (different camera, no pits or opponents; see the
-  [README](../README.md#local-simulator)), and portal practice as the official check.
-  The full simulator stays private because it contains the hidden tracks.
+- **Testing:** our own simulator, a recreation of the private race server
+  (Godot camera, tyres, pit lane, damage; no opponents yet), built on the
+  organizers' public one (see the [README](../README.md#simulator)), and portal
+  practice as the official check. The organizers' full simulator stays private
+  because it contains the hidden tracks.
 - **Compute:** no team GPU; each member has Modal credits, and we may train
   locally if we get a good GPU. Official runs get an H100, though the
   baseline driver runs NumPy on CPU (see [DRIVER.md](DRIVER.md)).

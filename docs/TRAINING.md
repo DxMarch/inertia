@@ -73,8 +73,8 @@ How to launch a training job will be documented with the Modal app itself.
 
 ## Evaluation
 
-Evaluate offline on Zandvoort, then drive local laps with the public simulator
-(see the [README](../README.md#local-simulator)). Model input is always 160×120
-(Godot frames averaged down 2×), but the local renderer draws the track
-differently, so a model trained only on Godot frames may behave differently there
-(see [DATA.md](DATA.md#cameras)).
+Evaluate offline on Zandvoort, then drive local laps and races in our simulator
+on its Godot camera (see [SIMULATOR.md](SIMULATOR.md)). Model input is always
+160×120 (Godot frames averaged down 2×). The CPU camera (`--camera cpu`) draws
+the track differently, so a model trained only on Godot frames may behave
+differently there (see [DATA.md](DATA.md#cameras)).

@@ -11,8 +11,8 @@ keep the rest as short rules we can tune and fix between rounds.
 | Part | Approach | Why |
 | --- | --- | --- |
 | Steering and road curvature | Learned CNN, imitating the dataset's teachers | 56k labelled Godot images; curvature labels are track geometry, not a teacher's choice |
-| Speed, braking, line | Formula from predicted curvature (about √(grip ÷ curvature)), parameters tuned by GA or CMA-ES on local `gp-sim` laps across circuits | Teachers are deliberately slow; their speed caps differ |
-| Pits and tyres | Rules using `race_info`'s compound model (as in `tyre_strategy.py`), calibrated from practice telemetry; always serve the mandatory stop | The local simulator has no tyres or pits |
+| Speed, braking, line | Formula from predicted curvature (about √(grip ÷ curvature)), parameters tuned by GA or CMA-ES on laps in our simulator across circuits | Teachers are deliberately slow; their speed caps differ |
+| Pits and tyres | Rules using `race_info`'s compound model (as in `tyre_strategy.py`), calibrated from practice telemetry; always serve the mandatory stop | Our simulator's tyres and pits are guesses until checked against practice |
 | Traffic and slipstream | Rules on the 4-car radar | No opponents locally, no radar in the dataset |
 
 **Why not learn everything (e.g. RL from pixels):** too slow for the time we
@@ -37,7 +37,7 @@ one: pits, tyre wear and opponents for strategy tuning, a Godot-like camera, and
 randomised tracks to practise for the hidden circuits.
 
 **Started:** `inertia/sim/` adds randomised tracks, palettes and a map-aware
-teacher on top of the public simulator ([SIMULATOR.md](SIMULATOR.md)), the
+teacher on the public simulator's physics ([SIMULATOR.md](SIMULATOR.md)), the
 race server's Godot camera, and a solo race with tyres, a pit lane and damage.
 Opponents, contact and slipstream are a separate feature.
 

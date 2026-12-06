@@ -3,8 +3,8 @@
 
 """Solo laps on any circuit and palette, with timing, traces and teacher labels.
 
-Same physics, runoff and lap rules as `gp-sim lap` (`time_trial.run_lap`), plus:
-procedural circuits, palettes, the race's 320×240 frame size, start-pose
+Same physics, runoff and lap rules as the public simulator's `time_trial.run_lap`,
+plus: the race server's Godot camera, procedural circuits, palettes, the race's 320×240 frame size, start-pose
 offsets, per-call driver latency, an optional per-tick trace, and an optional
 teacher whose actions are recorded as labels (or who drives, for data generation).
 """
@@ -32,7 +32,7 @@ Policy = Callable[[Observation], Any]
 class LapConfig:
     track: str = "spielberg"  # bundled name or random:<seed>
     palette: str = "local"  # see render.PALETTES, or random; CPU camera only
-    camera: str = "cpu"  # cpu (the public renderer's) or godot (the race server's, inertia.sim.godot)
+    camera: str = "godot"  # godot (the race server's, inertia.sim.godot) or cpu (fast fallback, render.py)
     style: str = "race"  # Godot only: race (kerbs, runoff, scenery) or dataset (the garage dataset's look)
     width: int = 160
     height: int = 120

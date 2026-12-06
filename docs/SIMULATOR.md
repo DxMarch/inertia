@@ -1,56 +1,72 @@
-# Local simulator extensions
+# Our simulator
 
-`inertia/sim/` builds on the organizers' public simulator (`simulation.grand_prix`,
-pinned in `pyproject.toml`) for things `gp-sim lap` can't do. It is development
-tooling: race-time code must never import it.
+`inertia/sim/` is our recreation of the organizers' private race server: the
+race server's Godot onboard camera, a solo race with tyres, a pit lane and
+damage, plus procedural circuits and a map-aware teacher for training data. Run
+it with `uv run python -m inertia.sim`. It is development tooling: race-time code
+must never import it.
+
+The organizers also publish a simulator,
+[`cognition-grand-prix-sim`](https://github.com/Zakee47/cognition-grand-prix-sim/tree/e91c1b4f0de0121402864c60c7b5cb87870888aa)
+(pinned in the `dev` group). It runs solo laps with a CPU camera that looks
+nothing like the race's, and has no pits, tyres or opponents. We don't use its
+`gp-sim lap` command; we use it as a library for the f1tenth physics, the four
+public circuits, runoff surfaces and the policy types (`Observation`, `Action`),
+which the official runner also uses.
 
 | Module | Adds |
 | --- | --- |
-| `circuits.py` | Procedural circuits (`random:<seed>`) calibrated to the bundled four, and `TrackAssets` for any circuit |
-| `render.py` | A track texture that follows per-point widths and can paint runoff surfaces; palettes (`local`, `godot-*`, `random`) fitted to Godot frames; `frame_looks` and `measure` to measure frames |
-| `expert.py` | A map-aware teacher: pure pursuit plus a curvature speed profile. Labels data and gives a reference lap time |
-| `lap.py` | `run_lap` with circuits, palettes or the Godot camera, 320×240 frames, start offsets, driver latency, traces and teacher labels |
 | `godot/` | A recreation of the race server's Godot 4.6.3 onboard camera, below |
+| `lap.py` | `run_lap`: solo laps with the public physics and lap rules, on any circuit, with start offsets, driver latency, traces and teacher labels |
 | `grand_prix.py`, `tyres.py`, `pit.py` | A solo race with tyres, a physical pit lane and damage, below |
 | `video.py` | An MP4 of a race: the onboard view beside a map, timing, tyres, damage and pit status |
+| `circuits.py` | Procedural circuits (`random:<seed>`) calibrated to the bundled four, and `TrackAssets` for any circuit |
+| `expert.py` | A map-aware teacher: pure pursuit plus a curvature speed profile. Labels data and gives a reference lap time |
+| `render.py` | The CPU camera (`--camera cpu`): the public simulator's renderer with per-point road widths and palettes (`local`, `godot-*`, `random`) fitted to Godot frames; `frame_looks` and `measure` to measure frames |
 | `__main__.py` | The `python -m inertia.sim` command line, below |
 
 ## Commands
 
+Godot needs installing once, and runs under `xvfb-run` when there is no display
+(`apt-get install xvfb`). `GODOT_BIN` points at another Godot 4.6.3 binary.
+
 ```sh
-uv run python -m inertia.sim lap --track random:7 --palette godot-green --size 320x240
-uv run python -m inertia.sim bench --tracks all,random:0-19 --jobs 8          # cv_planner on 24 circuits
-uv run python -m inertia.sim bench --tracks all,random:0-19 --teacher         # reference laps
-uv run python -m inertia.sim preview --track random:7 --palette random --out preview.png
-uv run python -m inertia.sim record --tracks random:0-49 --palette random --out data/sim/
-uv run python -m inertia.sim godot-install                                    # once, for --camera godot
-uv run python -m inertia.sim lap --track spa --camera godot --style race --size 320x240
-uv run python -m inertia.sim race --track spielberg --laps 10 --style dataset --size 320x240 --video race.mp4
+uv run python -m inertia.sim godot-install
+uv run python -m inertia.sim lap --track spielberg --style dataset             # one lap, JSON summary
+uv run python -m inertia.sim lap --track spa --size 320x240                     # race style, the race's frame size
+uv run python -m inertia.sim race --track spielberg --laps 10 --style dataset --video race.mp4
+uv run python -m inertia.sim bench --tracks all,random:0-19 --jobs 8           # one lap per circuit
+uv run python -m inertia.sim bench --tracks all,random:0-19 --teacher          # reference laps
+uv run python -m inertia.sim preview --track random:7 --out preview.png
+uv run python -m inertia.sim record --tracks random:0-49 --camera cpu --palette random --out data/sim/
 ```
 
-`lap` and `bench` load a policy like `gp-sim lap` (`--policy`, `--entry-point`,
-`--weights-dir`) and print one JSON summary per lap, including `drive_ms`
-(p50, p99, max wall-clock per `drive` call). `record` saves teacher laps as
+`lap`, `bench` and `race` load a policy as the official runner does
+(`--policy`, `--entry-point`, `--weights-dir`; default `driver:Drive`) and print
+a JSON summary, including `drive_ms` (p50, p99, max wall-clock per `drive`
+call). `lap` exits zero only on a valid lap. `record` saves teacher laps as
 `.npz` files with the dataset's field names (`frames`, `speeds`, `actions`,
 `curvature_per_m`, `episode_ids`, `ticks`) plus `lateral_m`. Keep them out of git.
 
-## Fidelity to `gp-sim lap`
+Every command uses the Godot camera unless given `--camera cpu`. The CPU camera
+renders a frame in about 7 ms against Godot's 35 ms, so it stays for bulk data
+and the unit tests; its look is the public renderer's, not the race's.
 
-Same physics, runoff surfaces, collisions and track-limit rule. A lap counts
-once the car has covered the circuit's length, so it also works from an offset
-start. Our driver laps Spielberg in 77.06 s here and 77.02 s in `gp-sim lap`.
-Differences, all deliberate:
+## Physics and lap rules
+
+`run_lap` uses the public simulator's physics, runoff surfaces, collisions and
+track-limit rule. A lap counts once the car has covered the circuit's length, so
+it also works from an offset start. Our driver lapped Spielberg in 77.06 s here
+and 77.02 s with the public simulator's own lap command (CPU camera). The CPU camera
+differs from the public renderer on purpose:
 
 - **Road width.** The public renderer draws every circuit at its mean width; the
   physics uses per-point widths (0.55–1.33 m at Spa, 0.59–1.29 m at Zandvoort). Our
   texture follows the physics, so the camera shows the real track limits.
 - **Palettes.** `local` matches the public renderer's colours. `godot-green`,
   `-olive` and `-ochre` are fitted to the dataset's Godot frames
-  ([DATA.md](DATA.md#godot-palettes)): tinted tarmac, cream edge lines, no kerbs,
-  and soft 0.09 m blotches (`mottle`) instead of per-texel noise. Godot picks a
-  look per episode, so they are three typical looks, not one per circuit.
-  `random` samples the measured ranges of colours and adds noise, blur, kerbs and
-  runoff for training. The sky gradient still differs (Godot's sits near the horizon).
+  ([DATA.md](DATA.md#godot-palettes)). `random` samples the measured ranges of
+  colours and adds noise, blur, kerbs and runoff for training.
 - **Runoff.** With `runoff` on (part of `random`), asphalt, gravel and concrete
   runoff are painted instead of grass. Wide asphalt runoff (Spa) looks like road
   to a grey-pixel road detector.
@@ -76,7 +92,7 @@ The race server renders the onboard view with Godot 4.6.3-stable under `xvfb-run
   other cars as small open-wheel models.
 
 `GODOT_BIN` overrides the installed binary, as in the private simulator. The
-Godot tests skip when Godot or `xvfb-run` is missing (CI has neither).
+Godot tests skip when Godot or `xvfb-run` is missing; CI installs both.
 
 **Styles.** `dataset` matches the garage dataset's Godot frames: the private
 time-trial camera only receives the centreline and widths, and its frames show
@@ -111,10 +127,10 @@ poses with the episode's measured colours:
   car model's details.
 
 `cv_planner` laps Spielberg in 61.9 s on the Godot camera (`dataset` style,
-320×240), against 77.1 s on the CPU renderer: the Godot look is easier for it.
+320×240), against 77.1 s on the CPU camera: the Godot look is easier for it.
 On the `race` style it fails: 0.74 m/s on average and a cutoff halfway round, with
 one track-limit strike. Kerbs and paved runoff break its grey-pixel road test, as
-on the CPU renderer. If the race server's onboard view looks like the `race` style,
+on the CPU camera. If the race server's onboard view looks like the `race` style,
 this is our biggest risk.
 
 ## Race
@@ -175,7 +191,7 @@ Generating a circuit takes about 0.1 s; painting its texture about 1.5 s.
 
 ## Findings
 
-`bench` over the bundled four and `random:0-19` at 160×120 (December 2026):
+`bench` on the CPU camera over the bundled four and `random:0-19` at 160×120 (December 2026):
 
 | Driver, palette | Valid laps | Mean speed | Lap time vs teacher |
 | --- | --- | --- | --- |
@@ -190,7 +206,7 @@ Generating a circuit takes about 0.1 s; painting its texture about 1.5 s.
   3.5 m/s² braking, is 40% faster everywhere, and its laps are valid too. A
   speed controller tuned against it is the cheapest gain.
 - **The look changes lap times.** Spa laps in 132 s with our per-point-width
-  texture, 127 s in `gp-sim lap` (mean width) and 103 s with the first, estimated
+  texture, 127 s in the public renderer (mean width) and 103 s with the first, estimated
   `godot-ochre` (no kerbs, soft texture).
 - **Painted runoff breaks `cv_planner`.** With random palettes, all 11 failed
   laps (4 collisions, 2 cutoffs, 5 track-limit strikes) had runoff surfaces

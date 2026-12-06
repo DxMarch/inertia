@@ -15,15 +15,18 @@ This project uses [uv](https://docs.astral.sh/uv/). From the repository root:
 ```sh
 uv sync                    # Python 3.12, numpy, plus ruff, mypy and Modal (dev group)
 uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
-uv run gp-sim lap --track spielberg --policy .
+uv run python -m inertia.sim godot-install
+uv run python -m inertia.sim lap --track spielberg --style dataset
 ```
 
-The last command drives one solo lap of our `driver:Drive` in the local
-simulator. It should print JSON with `"valid": true`.
+The last two commands install Godot once and drive one solo lap of our
+`driver:Drive` in our simulator. The lap should print JSON with `"valid": true`.
+Without a display, Godot runs under `xvfb-run` (`apt-get install xvfb`).
 
 ## Checks
 
-CI runs these on every push to `main` and every pull request, plus a Spielberg lap:
+CI runs these on every push to `main` and every pull request, plus a Spielberg lap
+in our simulator:
 
 ```sh
 uv run ruff check .        # lint; add --fix to apply safe fixes
@@ -37,7 +40,7 @@ uv run python -m unittest  # unit tests in tests/
 | Path | Contents |
 | --- | --- |
 | `driver.py` | Official entry point. Binds `Drive` to `inertia.driver.Driver`. |
-| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`, and `sim/` (local simulator extensions, development only). |
+| `inertia/` | Our code: `driver.py`, `perception/`, `strategy/`, `training/`, and `sim/` (our simulator, development only). |
 | `docs/` | Our docs, listed below. |
 | `tests/` | Unit tests, laid out like `inertia/` (each folder needs an `__init__.py`). |
 
@@ -59,32 +62,34 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | [TRAINING.md](docs/TRAINING.md) | The dataset release, shards and split, and training compute (Modal or local GPU) |
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
-| [SIMULATOR.md](docs/SIMULATOR.md) | Our simulator extensions: procedural circuits, palettes, teacher, benchmarks |
+| [SIMULATOR.md](docs/SIMULATOR.md) | Our simulator: Godot camera, race with tyres, pits and damage, procedural circuits, teacher |
 | [IDEAS.md](docs/IDEAS.md) | Candidate approaches and parked ideas (e.g. Godot-rendered training data) |
 
-## Local simulator
+## Simulator
 
-The organizers' public simulator (`cognition-grand-prix-sim`, pinned in the
-`dev` group) provides `simulation.grand_prix.*` locally and runs solo laps on
-the four public circuits:
+`python -m inertia.sim` is our recreation of the organizers' private race
+server: the race server's Godot 4.6.3 onboard camera, solo laps on the four
+public circuits and procedural ones, and solo races with tyres, a pit lane and
+damage (see [SIMULATOR.md](docs/SIMULATOR.md)):
 
 ```sh
-uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
-uv run gp-sim lap --track spa --policy . --entry-point inertia.perception.cv_planner:Driver
+uv run python -m inertia.sim lap --track spa --size 320x240 --weights-dir <weights folder>
+uv run python -m inertia.sim race --track spielberg --laps 4 --video race.mp4
+uv run python -m inertia.sim lap --track spa --entry-point inertia.perception.cv_planner:Driver
 ```
 
-It prints a JSON summary and exits zero only on a valid lap. Differences from
-the competition:
+It builds on the organizers' public simulator
+([`cognition-grand-prix-sim`](https://github.com/Zakee47/cognition-grand-prix-sim),
+pinned in the `dev` group), which we use only as a library: f1tenth physics,
+the public circuits, runoff surfaces and the policy types the official runner
+also provides as `simulation.grand_prix.*`. We don't use its `gp-sim lap`
+command. Its CPU camera, which looks nothing like the race, survives only as our
+`--camera cpu` option for fast bulk data and unit tests.
 
-- The camera is a CPU renderer with a different look from the competition's
-  Godot camera (see [DATA.md](docs/DATA.md#cameras)). It is 160×120 instead of
-  320×240; we average Godot frames down 2× so the model input is always 160×120.
-- No pit stops, tyres or opponents; solo laps only.
-- Local lap times are not competition results.
-- [`inertia/sim`](docs/SIMULATOR.md) adds procedural circuits, Godot-like and
-  random palettes, a map-aware teacher and multi-circuit benchmarks on top. Portal practice is still the
-  official check before each lock.
+Local results are not competition results: no opponents yet, and the pit lane,
+damage and the `race` style's scenery are our guesses. Portal practice is still
+the official check before each lock.
 
-The full simulator stays private because it holds the hidden tracks. Never add a folder named
+The organizers' full simulator stays private because it holds the hidden tracks. Never add a folder named
 `simulation/` at the repo root: it would shadow the real package on the
 official servers.

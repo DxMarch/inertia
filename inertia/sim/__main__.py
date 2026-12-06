@@ -1,9 +1,11 @@
-"""Command line for the local simulator extensions.
+"""Command line for our simulator (docs/SIMULATOR.md).
 
-uv run python -m inertia.sim lap --track random:7 --palette godot-green
+uv run python -m inertia.sim godot-install
+uv run python -m inertia.sim lap --track spielberg --style dataset
+uv run python -m inertia.sim race --track spielberg --laps 4 --video race.mp4
 uv run python -m inertia.sim bench --tracks spielberg,spa,random:0-9 --jobs 8
 uv run python -m inertia.sim preview --track random:7 --out preview.png
-uv run python -m inertia.sim record --tracks random:0-49 --palette random --out data/sim/
+uv run python -m inertia.sim record --tracks random:0-49 --camera cpu --palette random --out data/sim/
 """
 
 import argparse
@@ -39,7 +41,7 @@ def expand_tracks(spec: str) -> list[str]:
 
 
 def load_policy(directory: Path, entry_point: str, weights: Path | None) -> Policy:
-    """As `gp-sim lap` loads a policy: import, construct if a class, `load`, then `drive`."""
+    """As the official runner loads a policy: import, construct if a class, `load`, then `drive`."""
     module_name, _, attribute = entry_point.partition(":")
     sys.path.insert(0, str(directory.resolve()))
     driver = getattr(importlib.import_module(module_name), attribute)
@@ -223,7 +225,9 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--palette", default="local", help=f"{', '.join(render.PALETTES)} or random")
         sub.add_argument("--size", default="160x120", help="frame size, e.g. 320x240 for the race's")
         sub.add_argument("--seed", type=int, default=0)
-        sub.add_argument("--camera", choices=("cpu", "godot"), default="cpu", help="godot: the race server's camera")
+        sub.add_argument(
+            "--camera", choices=("godot", "cpu"), default="godot", help="cpu: fast fallback (docs/SIMULATOR.md)"
+        )
         sub.add_argument("--style", choices=("race", "dataset"), default="race", help="Godot look (docs/SIMULATOR.md)")
 
     def driving(sub: argparse.ArgumentParser) -> None:
@@ -267,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     race.add_argument("--wear-per-m", type=float, help="tyre wear per metre (default 0.00022)")
     race.add_argument("--video", type=Path, help="write an MP4 of the onboard view and race data")
     driving(race)
-    race.set_defaults(run=cmd_race, camera="godot")
+    race.set_defaults(run=cmd_race)
 
     install = commands.add_parser("godot-install", help="download and verify Godot for --camera godot")
     install.set_defaults(run=cmd_godot_install)
