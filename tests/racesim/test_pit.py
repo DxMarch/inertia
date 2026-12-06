@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from inertia.racesim.pit import lane_pose, pit_lane
+from inertia.racesim.pit import PHASES, _straight_approach, lane_pose, pit_lane
 from inertia.racesim.track import RaceTrack
 
 
@@ -17,6 +17,11 @@ class PitLaneTest(unittest.TestCase):
             for k, (_, _, yaw) in enumerate(poses):
                 heading = track.geometry.point_at(lane.entry_s + 0.25 * k)[2]
                 self.assertLess(abs((yaw - heading + math.pi) % (2 * math.pi) - math.pi), 0.6, name)
+
+    def test_straight_pattern_matches_the_measured_stops(self):
+        length = sum(d for _, d, _ in PHASES)
+        for name, approach in (("Silverstone", 84.0), ("Spa", 122.0)):
+            self.assertAlmostEqual(_straight_approach(RaceTrack.load(name), length), approach, delta=1.0)
 
     def test_lanes_are_right_of_the_road_as_measured(self):
         for name in ("Silverstone", "Spielberg", "Spa", "Zandvoort"):

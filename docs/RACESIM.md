@@ -164,7 +164,9 @@ against practice telemetry:
   (`inertia/racesim/pit.py`). A request stays pending, with `pit_status` still `not_required`,
   until the car passes the approach station inside the pit window (Silverstone 84 m and Spa
   122 m, measured; Spielberg 107.5 m and Zandvoort 69.5 m, 12.5 m before where the dataset's
-  limiter starts, as at the measured two; else 30% of the lap). Then:
+  limiter starts, as at the measured two). Other circuits follow the measured stops' pattern, an
+  assumption: the lane ends 4.5 m before the end of the first straight of at least 40 m after the
+  first 15% of the lap (30% of the lap if there is none). Then:
 
   | `pit_status` | Who drives | Distance | Time |
   |---|---|---|---|
