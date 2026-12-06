@@ -129,11 +129,11 @@ against practice telemetry:
   The factor and the short-race rate are fitted to the dataset's `race_traffic_tyrewear`
   shards (R² 0.85, compound ratio soft/medium 1.55); the long-race rate is not checked.
   `--wear-scale` (default 1) multiplies it.
-- Pit stops copy a real stop in the server's GP1 practice telemetry at Silverstone
+- Pit stops copy real stops in the server's GP1 practice telemetry at Silverstone and Spa
   (`inertia/racesim/pit.py`). A request stays pending, with `pit_status` still `not_required`,
-  until the car passes the approach station inside the pit window (Silverstone 84 m, measured;
-  Spielberg 120 m, Spa 134 m and Zandvoort 82 m, where the dataset's limiter starts; else 30% of
-  the lap). Then:
+  until the car passes the approach station inside the pit window (Silverstone 84 m and Spa
+  122 m, measured; Spielberg 107.5 m and Zandvoort 69.5 m, 12.5 m before where the dataset's
+  limiter starts, as at the measured two; else 30% of the lap). Then:
 
   | `pit_status` | Who drives | Distance | Time |
   |---|---|---|---|
@@ -145,6 +145,8 @@ against practice telemetry:
   | `complete` | Driver again, leaving at 4.5 m/s | | |
 
   The policy keeps getting observations throughout, and from `entering` to `merging` its
-  actions are ignored. The lane is on the right, as at Silverstone, and is drawn in lilac.
+  actions are ignored. The lane is on the right, as at Silverstone and Spa, along the end of a
+  straight, and is drawn in lilac. A lane that would end in a bend too tight to run inside starts
+  earlier (only possible at unmeasured circuits).
 - A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
   model is unknown.
