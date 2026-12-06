@@ -82,7 +82,7 @@ def plan(observation: Observation) -> Action:
     if not len(distances):
         return Action(0.0, 0.65)
     speed = observation.speed_mps
-    aim = min(float(distances[-1]), 1.1 + 0.22 * speed)
+    aim = float(np.clip(1.1 + 0.22 * speed, distances[0], distances[-1]))
     lateral = float(np.interp(aim, distances, centers))
     curvature = 2 * lateral / (aim**2 + lateral**2)
     steer = float(np.clip(math.atan(0.33 * curvature), -0.4, 0.4))
