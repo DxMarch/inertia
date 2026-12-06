@@ -103,17 +103,3 @@ Evaluate offline on Zandvoort, then drive local laps with the public simulator
 (Godot frames averaged down 2×), but the local renderer draws the track
 differently, so a model trained only on Godot frames may behave differently there
 (see [DATA.md](DATA.md#cameras)).
-
-## Experiment history (MLflow)
-
-`research/results/mlflow.db` is a committed snapshot of our MLflow store (experiment `inertia-driver`: params,
-metrics and tags per training run and closed-loop lap evaluation). It has no artifacts (weights, configs), so
-artifact links in the UI are dead. Browse it with:
-
-```sh
-mlflow ui --backend-store-uri sqlite:///$PWD/research/results/mlflow.db
-```
-
-The live store is kept outside git; refresh the snapshot by copying its `mlflow.db` over this file and committing.
-`research/scripts/traffic/` (multi-car radar test harness) and `participants/traffic.py` (radar traffic layer) are
-carried over from before the restructure and have not been moved into `inertia/` yet.

@@ -38,7 +38,9 @@ inside `weights_dir`; any failure there fails the run.
   crop, normalisation, strides, `flat_chw` and output indices. Inference is
   NumPy only.
 - `driver_config.json` (optional): overrides `speed_cap`, `lost_speed`,
-  `steer_ema`, `steer_rate` and `speed_gain` (defaults in `inertia/driver.py`).
+  `steer_ema`, `steer_rate` and `speed_gain` (defaults in `inertia/driver.py`), and
+  the radar traffic layer's `traffic*` and `overtake*` keys (defaults in
+  `inertia/strategy/traffic.py`).
   `"policy": "learned"` from older configs is accepted; any other policy and
   unknown keys fail `load`.
 

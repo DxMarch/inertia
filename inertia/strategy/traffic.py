@@ -50,11 +50,9 @@ class TrafficLayer:
         self.prev_gap: float | None = None
         self.prev_tick: int | None = None
         self.closing_est = 0.0
-        self.last: dict[str, float] = {}
 
     def apply(self, steer: float, speed: float, observation: Observation) -> tuple[float, float]:
         cfg = self.cfg
-        self.last = {}
         if not cfg["traffic"]:
             return steer, speed
         ego_speed = max(0.0, float(observation.speed_mps))
@@ -99,7 +97,6 @@ class TrafficLayer:
         headway_cap = free / cfg["traffic_headway_s"]
         brake_cap = lead_speed + math.sqrt(2 * cfg["traffic_brake_mps2"] * free)
         cap = max(cfg["traffic_min_speed"], min(headway_cap, brake_cap))
-        self.last = {"gap": gap, "lead_speed": lead_speed, "cap": cap}
         if cap < speed:
             speed = cap
             if cfg["overtake_bias"] > 0 and gap < cfg["overtake_range_m"]:
