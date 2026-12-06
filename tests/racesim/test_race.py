@@ -28,29 +28,10 @@ class RaceTest(unittest.TestCase):
         self.assertIsNotNone(obs.previous_frame)
         self.assertEqual(obs.situation.tyre_compound, "soft")
         self.assertEqual(obs.situation.total_laps, 3)
-        self.assertTrue(any(reading.valid for reading in obs.opponents))
-        self.assertEqual(result["cars"], 4)
+        self.assertFalse(any(reading.valid for reading in obs.opponents))
+        self.assertEqual(obs.situation.position, 1)
         self.assertFalse(result["finished"])
         self.assertFalse(result["scores"])  # no pit stop
-
-
-class PolicyOpponentTest(unittest.TestCase):
-    def test_every_policy_car_gets_its_own_observations(self):
-        made: list[SlowDriver] = []
-
-        def factory():
-            made.append(SlowDriver())
-            return made[-1]
-
-        result = run_race(SlowDriver(), RaceConfig(track="Spielberg", laps=3, cutoff_s=1.0), opponent_factory=factory)
-        self.assertEqual(len(made), 3)
-        self.assertTrue(all(driver.observations for driver in made))
-        self.assertIn("opponent_latency_ms", result)
-        self.assertTrue(all(row["policy"] for row in result["classification"]))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class PitLaneTest(unittest.TestCase):
@@ -81,15 +62,5 @@ class PitLaneTest(unittest.TestCase):
         self.assertAlmostEqual(t, expected, delta=0.1)
 
 
-class BotPitTest(unittest.TestCase):
-    def test_bot_requests_its_stop_for_the_lap_it_reaches_the_box(self):
-        from inertia.racesim.race import Car, RaceConfig, _bot_pit
-
-        config = RaceConfig(track="Spielberg", laps=4, pit_window=(2, 3))
-        car = Car(0, (255, 0, 0), "medium")
-        car.wear = 0.9
-        _bot_pit(car, 1, config, 1000.0)
-        self.assertFalse(car.pit_requested)
-        _bot_pit(car, 2, config, 1000.0)
-        self.assertTrue(car.pit_requested)
-        self.assertNotEqual(car.pit_compound, "medium")
+if __name__ == "__main__":
+    unittest.main()

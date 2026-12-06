@@ -14,7 +14,8 @@ def load_policy(directory: Path, entry_point: str = "driver:Drive", weights_dir:
 
     A policy directory may carry its own `inertia` package (another branch or an older commit).
     Before loading from a new directory, its modules are dropped from `sys.modules` so the
-    policy imports its own copy; drivers already built keep the modules they imported.
+    policy imports its own copy; drivers already built keep the modules they imported. The race
+    simulator and the policy contract (`inertia.contract`) stay shared, so every driver returns our `Action`.
     """
     global _loaded_from
     directory = directory.resolve()
@@ -23,7 +24,7 @@ def load_policy(directory: Path, entry_point: str = "driver:Drive", weights_dir:
         raise FileNotFoundError(f"no {module} module in policy directory {directory}")
     if directory != _loaded_from:
         for name in [m for m in sys.modules if m in ("inertia", "driver") or m.startswith("inertia.")]:
-            if not name.startswith("inertia.racesim"):
+            if not name.startswith(("inertia.racesim", "inertia.contract")):  # shared, like the runner's
                 del sys.modules[name]
         sys.modules.pop("inertia", None)
         _loaded_from = directory

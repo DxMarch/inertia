@@ -9,10 +9,8 @@ from inertia.racesim.race import (
     Car,
     RaceConfig,
     _advance,
-    _contacts,
     _QualifyingLaps,
     _results,
-    _retire,
     run_race,
 )
 from inertia.racesim.track import RaceTrack
@@ -23,8 +21,8 @@ class SportingRulesTest(unittest.TestCase):
     def setUpClass(cls):
         cls.track = RaceTrack.load("Spielberg")
 
-    def move(self, car, station, outside, now, config):
-        agent = SimpleNamespace(state=np.zeros(7), params={}, in_collision=False)
+    def move(self, car, station, outside, now, config, wall=False):
+        agent = SimpleNamespace(state=np.zeros(7), params={}, in_collision=wall)
         pose = self.track.geometry.point_at(station)
         with patch("inertia.racesim.race.wheel_track_excesses", return_value=(float(outside), -1.0)):
             _advance(car, np.asarray(pose), agent, self.track, config, now)
@@ -43,33 +41,24 @@ class SportingRulesTest(unittest.TestCase):
 
     def test_penalty_for_three_excursions_changes_classification(self):
         car = Car(0, (0, 0, 0), "medium")
-        other = Car(1, (0, 0, 0), "medium")
         config = RaceConfig()
         for i, outside in enumerate((True, True, False, True, False, True), 1):
             self.move(car, i, outside, float(i), config)
         self.assertEqual((car.strikes, car.penalty_s), (3, 5.0))
         self.assertIsNone(car.retired)
-        car.finished_at, other.finished_at = 30.0, 33.0
-        result = _results([car, other], 0, self.track.length_m, config, 33.0)
-        self.assertEqual(result["position"], 2)
+        car.finished_at = 30.0
+        result = _results(car, self.track.length_m, config, 33.0)
         self.assertEqual(result["race_time_s"], 30.0)
         self.assertEqual(result["adjusted_race_time_s"], 35.0)
 
-    def test_mixed_fifth_strike_black_flags_even_when_other_car_is_retired(self):
-        for keep_retired in (False, True):
-            with self.subTest(keep_retired=keep_retired):
-                config = RaceConfig(keep_retired=keep_retired)
-                car = Car(0, (0, 0, 0), "medium")
-                other = Car(1, (0, 0, 0), "medium")
-                for i in range(1, 9):
-                    self.move(car, i, i % 2 == 1, float(i), config)
-                _retire(other, "deadline", config)
-                agents = [SimpleNamespace(state=np.zeros(7)) for _ in range(2)]
-                _contacts([car, other], agents, SimpleNamespace(collision_idx=[1, 0]), config, 10.0)
-                self.assertEqual(car.strikes, 4 + keep_retired)
-                self.assertEqual(car.contact_strikes, int(keep_retired))
-                self.assertEqual(car.retired, "black_flag" if keep_retired else None)
-                self.assertEqual(other.strikes, 0)
+    def test_wall_hit_is_the_fifth_strike(self):
+        config = RaceConfig()
+        car = Car(0, (0, 0, 0), "medium")
+        for i in range(1, 9):
+            self.move(car, i, i % 2 == 1, float(i), config)
+        self.assertEqual((car.strikes, car.retired), (4, None))
+        self.move(car, 9, False, 9.0, config, wall=True)
+        self.assertEqual((car.strikes, car.wall_strikes, car.retired), (5, 1, "black_flag"))
 
     @patch("inertia.racesim.race.RaceCamera")
     @patch("inertia.racesim.race.time")
@@ -83,9 +72,9 @@ class SportingRulesTest(unittest.TestCase):
         clock.perf_counter = Mock(side_effect=running_clock())
         camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
         driver = Mock(return_value=Action(0.0, 1.0, pit_request=True), spec=lambda obs: None)
-        config = RaceConfig(opponents=0, qualifying_laps=1, cutoff_s=0.06)
+        config = RaceConfig(qualifying_laps=1, cutoff_s=0.06)
         result = run_race(driver, config)
-        quali = result["qualifying"][0]
+        quali = result["qualifying"]
         self.assertEqual(quali["retired"], "deadline")
         self.assertEqual(quali["missed_deadlines"], 1)
         self.assertIsNone(result["retired"])
@@ -97,7 +86,7 @@ class SportingRulesTest(unittest.TestCase):
 
     @patch("inertia.racesim.race._advance")
     @patch("inertia.racesim.race.RaceCamera")
-    def test_best_valid_time_sets_real_grid_slots(self, camera, advance):
+    def test_best_valid_lap_is_reported(self, camera, advance):
         camera.return_value.render.return_value = np.zeros((240, 320, 3), dtype=np.uint8)
 
         def finish_laps(car, pose, agent, track, config, now):
@@ -111,9 +100,7 @@ class SportingRulesTest(unittest.TestCase):
 
         advance.side_effect = finish_laps
         ego = Mock(return_value=Action(0.0, 2.0), spec=lambda obs: None)
-        config = RaceConfig(opponents=1, grid_slot=1, qualifying_laps=2, cutoff_s=0.06)
-        result = run_race(ego, config, opponent_factory=lambda: lambda obs: Action(0.0, 1.0))
-        self.assertEqual([row["best_lap_s"] for row in result["qualifying"]], [0.02, None])
-        self.assertEqual([row["you"] for row in result["qualifying"]], [True, False])
-        self.assertEqual(ego.call_args_list[-1].args[0].situation.position, 1)
-        self.assertTrue(result["classification"][0]["you"])
+        config = RaceConfig(qualifying_laps=2, cutoff_s=0.06)
+        result = run_race(ego, config)
+        self.assertEqual(result["qualifying"]["best_lap_s"], 0.02)
+        self.assertEqual([lap["valid"] for lap in result["qualifying"]["laps"]], [True, True])

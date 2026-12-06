@@ -59,7 +59,7 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 | [TRAINING.md](docs/TRAINING.md) | The dataset release, shards and split, and training compute (Modal or local GPU) |
 | [SUBMITTING.md](docs/SUBMITTING.md) | Pinning both repos, weights versioning, round checklist |
 | [MODELS.md](docs/MODELS.md) | Every trained model with its code and weights SHAs |
-| [RACESIM.md](docs/RACESIM.md) | Local races with opponents, pits, tyres and a Godot-style camera |
+| [RACESIM.md](docs/RACESIM.md) | Local solo races with tyres, pits, race rules and the Godot camera |
 | [IDEAS.md](docs/IDEAS.md) | Candidate approaches and parked ideas (e.g. Godot-rendered training data) |
 
 ## Local simulator
@@ -83,7 +83,7 @@ the competition:
   320×240; we average Godot frames down 2× so the model input is always 160×120.
 - No pit stops, tyres or opponents; solo laps only.
 - Local lap times are not competition results.
-- For races with opponents, pits, tyres and the Godot camera, use
+- For races with tyres, pits, race rules and the Godot camera, use
   `uv run python -m inertia.racesim` (see [RACESIM.md](docs/RACESIM.md)). Portal practice is still the
   official check before each lock.
 

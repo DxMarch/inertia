@@ -20,9 +20,11 @@ keeping, but never edit it without the team's explicit approval.
   physics, maps, run-off); keep it close to the original and its licences in
   `licenses/`. Solo laps:
   `uv run python -m inertia.racesim.base lap --track <circuit> --policy . --weights-dir <dir>`.
-- Races: `uv run python -m inertia.racesim` (see docs/RACESIM.md) adds opponents,
-  tyres, pits, strikes and the server's 320×240 Godot camera (`--renderer godot`,
-  Godot 4.6.3 as the organizers pin). Keep its driving identical to the base
+- Races: `uv run python -m inertia.racesim` (see docs/RACESIM.md) races our car
+  alone with tyres, pits, strikes, the deadline, qualifying and the server's
+  320×240 Godot camera (`--renderer godot`, Godot 4.6.3 as the organizers pin).
+  Opponents and multi-car mechanics (radar, slipstream, contact, grid) live on the
+  `devin/1796536992-race-bots` branch. Keep the driving identical to the base
   physics and label anything not confirmed by the organizers as an assumption.
   Portal practice is still the official check. Model input is always 160×120:
   average Godot's 320×240 frames down 2×.
