@@ -34,19 +34,31 @@ image = (
 
 
 @app.function(image=image, volumes=volumes, timeout=3 * 3600, memory=16384, cpu=4)
-def train_remote(policy: str, plugins: list[str], seed: int, resume_actor: bytes | None = None) -> ModelRecord:
+def train_remote(
+    policy: str,
+    plugins: list[str],
+    seed: int,
+    resume_actor: bytes | None = None,
+    learned_base_checkpoint: bytes | None = None,
+) -> ModelRecord:
     dataset_volume.reload()
     model_volume.reload()
-    learned_base = None
-    if policy == "learned-residual-ppo":
-        from inertia.training.learned_ppo import BASE_VERSION
-
-        learned_base = model_root / "learned-perception" / BASE_VERSION / "weights" / CHECKPOINT
     with TemporaryDirectory() as temp:
         source = None
         if resume_actor is not None:
             source = Path(temp) / "actor.pt"
             source.write_bytes(resume_actor)
+        learned_base = None
+        if policy == "learned-residual-ppo":
+            from inertia.training.learned_ppo import BASE_VERSION
+
+            if learned_base_checkpoint is not None:
+                learned_base = Path(temp) / CHECKPOINT
+                learned_base.write_bytes(learned_base_checkpoint)
+            else:
+                learned_base = model_root / "learned-perception" / BASE_VERSION / "weights" / CHECKPOINT
+                if not learned_base.is_file():
+                    raise FileNotFoundError(f"missing {learned_base}; pass --learned-base with the PR #17 checkpoint")
         record = train_model(
             registry(plugins)[policy],
             Dataset.open(dataset_root),

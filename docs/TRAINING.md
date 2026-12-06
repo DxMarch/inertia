@@ -199,8 +199,10 @@ identity, validation totals and per-race simulator pin.
 uv run python -m inertia.training --backend modal --plugin inertia.training.learned_ppo train learned-residual-ppo --gpu T4
 ```
 
-For local training, pass `--learned-base /path/to/learned-perception.pt` from
-`learned-perception/20261206-0938-learned-v2` in the model registry.
+For local training or a Modal workspace without the teacher registered, pass
+`--learned-base /path/to/learned-perception.pt` from
+`learned-perception/20261206-0938-learned-v2` in the model registry. Modal stages
+the supplied checkpoint for this run; the trainer verifies its digest.
 
 ## Evaluation
 

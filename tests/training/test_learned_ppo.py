@@ -1,12 +1,45 @@
 import importlib.util
+import sys
 import unittest
+from contextlib import nullcontext, redirect_stdout
+from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from simulation.grand_prix.policy import Action
 
 HAS_TORCH = importlib.util.find_spec("torch") is not None
+
+
+class LearnedBaseCLITest(unittest.TestCase):
+    def test_modal_training_forwards_the_supplied_teacher(self):
+        from inertia.training.__main__ import main
+
+        @dataclass
+        class Record:
+            policy: str = "learned-residual-ppo"
+
+        remote = Mock(return_value=Record())
+        modal_app = SimpleNamespace(
+            app=SimpleNamespace(run=nullcontext),
+            train_remote=SimpleNamespace(with_options=lambda **kwargs: SimpleNamespace(remote=remote)),
+        )
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict(
+                sys.modules,
+                {"inertia.training.modal_app": modal_app, "modal": SimpleNamespace(enable_output=nullcontext)},
+            ),
+            patch("inertia.training.__main__.registry", return_value={"learned-residual-ppo": None}),
+            redirect_stdout(StringIO()),
+        ):
+            teacher = Path(folder) / "teacher.pt"
+            teacher.write_bytes(b"test teacher")
+            main(["--backend", "modal", "train", "learned-residual-ppo", "--learned-base", str(teacher)])
+        remote.assert_called_once_with("learned-residual-ppo", [], 0, None, b"test teacher")
 
 
 @unittest.skipUnless(HAS_TORCH, "requires uv sync --group train")

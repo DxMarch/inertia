@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> None:
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--gpu", help="Modal GPU type (e.g. A10G); omit for CPU")
     train.add_argument("--resume-actor", type=Path, help="local residual PPO actor checkpoint")
-    train.add_argument("--learned-base", type=Path, help="local PR #17 checkpoint for learned-residual-ppo")
+    train.add_argument("--learned-base", type=Path, help="PR #17 checkpoint file for learned-residual-ppo")
     commands.add_parser("list")
     fetch = commands.add_parser("fetch")
     fetch.add_argument("policy")
@@ -54,8 +54,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"unknown policy {args.policy!r}; choices: {', '.join(sorted(specs))}")
         if args.resume_actor is not None and args.policy != "garage-residual-ppo":
             parser.error("--resume-actor is only supported by garage-residual-ppo")
-        if args.learned_base is not None and (args.backend != "local" or args.policy != "learned-residual-ppo"):
-            parser.error("--learned-base is only supported by local learned-residual-ppo training")
+        if args.learned_base is not None and args.policy != "learned-residual-ppo":
+            parser.error("--learned-base is only supported by learned-residual-ppo")
         if args.backend == "local" and args.policy == "learned-residual-ppo" and args.learned_base is None:
             parser.error("local learned-residual-ppo training requires --learned-base")
         if args.backend == "modal":
@@ -65,8 +65,9 @@ def main(argv: list[str] | None = None) -> None:
 
             with modal.enable_output(), app.run():
                 resume_actor = args.resume_actor.read_bytes() if args.resume_actor is not None else None
+                learned_base = args.learned_base.read_bytes() if args.learned_base is not None else None
                 record = train_remote.with_options(gpu=args.gpu).remote(
-                    args.policy, args.plugin, args.seed, resume_actor
+                    args.policy, args.plugin, args.seed, resume_actor, learned_base
                 )
         else:
             if args.gpu is not None:
