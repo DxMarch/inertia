@@ -115,5 +115,6 @@ class SportingRulesTest(unittest.TestCase):
         result = run_race(ego, config, opponent_factory=lambda: lambda obs: Action(0.0, 1.0))
         self.assertEqual([row["best_lap_s"] for row in result["qualifying"]], [0.02, None])
         self.assertEqual([row["you"] for row in result["qualifying"]], [True, False])
+        self.assertEqual([call.args[0].tick for call in ego.call_args_list if call.args[0].phase == "qualifying"], [0])
         self.assertEqual(ego.call_args_list[-1].args[0].situation.position, 1)
         self.assertTrue(result["classification"][0]["you"])

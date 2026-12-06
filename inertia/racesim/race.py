@@ -1,6 +1,7 @@
 """Multi-car race on the public simulator's physics, with tyres, pit stops, radar and race timing.
 
 What is modelled, and how closely (see docs/RACESIM.md):
+  * Start: staggered standing grid, red lights and a reaction delay for scripted cars.
   * Opponents: noisy scripted cars, or copies of any driver racing with their own cameras.
   * Physics: f1tenth single-track model and the organizers' runoff surfaces (`inertia.racesim.base`).
   * Camera: `RaceCamera` (NumPy) or `GodotCamera` (Godot 4), the server-style 320×240 view with opponents drawn in.
@@ -81,6 +82,10 @@ class RaceConfig:
     qualifying_deadline_ms: float = QUALIFYING_DEADLINE_MS
     track_limit_penalty_threshold: int = 3  # 0 = off
     track_limit_penalty_s: float = 5.0  # local approximation; organizers do not publish an amount
+    start_light_count: int = 5  # 0 skips the countdown
+    start_light_interval_s: float = 1.0
+    start_hold_s: tuple[float, float] = (0.5, 1.5)
+    opponent_reaction_s: tuple[float, float] = (0.15, 0.35)
 
 
 class _TimedLap(TypedDict):
@@ -142,6 +147,7 @@ class Car:
     missed: int = 0
     qualifying: _QualifyingLaps | None = None
     penalty_s: float = 0.0
+    start_delay_ticks: int = 0
 
     def lap(self, length: float) -> int:
         return max(1, int(math.floor(self.travelled / length)) + 1)
@@ -216,18 +222,20 @@ def run_race(
     qualifying_driver_factory: Callable[[], Any] | None = None,
     on_frame: Callable[[int, np.ndarray, Observation, Action], None] | None = None,
     on_tick: Callable[[int, list["Car"], np.ndarray], None] | None = None,
+    on_start_lights: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
     """Race `driver` (an object with `drive`, optional `choose_starting_tyre`) against opponents.
 
     Opponents are noisy map-aware `Expert`s, or drivers made by `opponent_factory` (each gets its own camera).
     With qualifying enabled, supply `qualifying_driver_factory` to give the ego car a fresh policy for qualifying.
+    `on_start_lights` reports the lit count before the corresponding frame, including zero at lights out.
     """
     rng = np.random.default_rng(config.seed)
     track = RaceTrack.load(config.track)
     look = Look.sample(rng) if config.random_look else Look()
     info = race_info(config, track)
     n = config.opponents + 1
-    ego = min(config.grid_slot, n - 1)
+    ego = max(0, min(config.grid_slot, n - 1))
     cars: list[Car] = []
     qualifying: list[dict[str, Any]] = []
     quali_config = replace(config, laps=config.qualifying_laps, deadline_ms=config.qualifying_deadline_ms)
@@ -278,8 +286,12 @@ def run_race(
         ego = grid.index(ego)
     for i, car in enumerate(cars):
         car.index = i
-        car.travelled = -0.9 * i - 0.5  # grid behind the line, staggered left and right
-    t = _run_session(cars, ego, config, track, look, on_frame=on_frame, on_tick=on_tick)
+        row, side = divmod(i, 2)
+        car.travelled = -0.75 - 1.6 * row - 0.1 * side
+        car.lateral = 0.4 if side == 0 else -0.4
+    t = _run_session(
+        cars, ego, config, track, look, on_frame=on_frame, on_tick=on_tick, on_start_lights=on_start_lights
+    )
     result = _results(cars, ego, track.length_m, config, t)
     if qualifying:
         result["qualifying"] = [{"grid_position": i, **row} for i, row in enumerate(qualifying, 1)]
@@ -295,18 +307,26 @@ def _make_car(index: int, colour: tuple[int, int, int], compound: str, policy: A
     return car
 
 
-def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None) -> float:
+def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None, on_start_lights=None) -> float:
     g, length = track.geometry, track.length_m
     n = len(cars)
     qualifying = cars[ego].qualifying is not None
+    lights_out_tick, light_ticks = 0, 1
+    if not qualifying:
+        start_rng = np.random.default_rng(np.random.SeedSequence([config.seed, 1]))
+        light_ticks = max(1, math.ceil(config.start_light_interval_s * CONTROL_HZ))
+        hold_ticks = max(1, math.ceil(start_rng.uniform(*config.start_hold_s) * CONTROL_HZ))
+        if config.start_light_count:
+            lights_out_tick = (config.start_light_count - 1) * light_ticks + hold_ticks
+        for car in cars:
+            if car.expert is not None:
+                car.start_delay_ticks = math.ceil(start_rng.uniform(*config.opponent_reaction_s) * CONTROL_HZ)
     camera: RaceCamera | GodotCamera = (
         GodotCamera(track, seed=config.seed)
         if config.renderer == "godot"
         else RaceCamera(track, look, seed=config.seed)
     )
-    poses = np.array(
-        [g.point_at(car.travelled, 0.0 if qualifying else 0.35 * (1 if car.index % 2 else -1)) for car in cars]
-    )
+    poses = np.array([g.point_at(car.travelled, car.lateral) for car in cars])
     env = gym.make(
         "inertia.racesim.base.f1tenth_gym:f1tenth-v0",
         config={
@@ -333,15 +353,23 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None)
         state, _ = env.reset(seed=config.seed, options={"poses": poses})
         for car in cars:
             car.station = g.project(*poses[car.index, :2]).s_m
-        for step in range(int(cutoff / PHYSICS_DT)):
-            t = step * PHYSICS_DT
+        for step in range(-lights_out_tick * interval, int(cutoff / PHYSICS_DT)):
+            t = max(0.0, step * PHYSICS_DT)
             poses = np.stack([np.asarray(state[k], float) for k in ("poses_x", "poses_y", "poses_theta")], 1)
             speeds = np.asarray(state["linear_vels_x"], float)
             order = sorted(range(n), key=lambda i: -cars[i].travelled)
             if step % interval == 0:
-                tick = step // interval
+                race_tick = step // interval
+                tick = race_tick + lights_out_tick
+                if on_start_lights is not None and race_tick <= 0:
+                    on_start_lights(min(config.start_light_count, 1 + tick // light_ticks) if race_tick < 0 else 0)
                 for car in cars:
-                    if car.expert is not None and car.pit_until is None and not car.retired:
+                    if (
+                        car.expert is not None
+                        and race_tick >= car.start_delay_ticks
+                        and car.pit_until is None
+                        and not car.retired
+                    ):
                         px, py, pyaw = map(float, poses[car.index])
                         lap = car.lap(length)
                         traffic = [
@@ -383,10 +411,16 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None)
                         on_frame(tick, observations[ego].frame, observations[ego], action)
                 if filming:
                     on_frame(tick, observations[ego].frame, observations[ego], Action(*cars[ego].control))
+            if step < 0:
+                if cars[ego].retired and not config.spectate:
+                    break
+                continue
             control = np.zeros((n, 2))
             for car in cars:
                 i = car.index
                 steer, speed = car.control
+                if step < car.start_delay_ticks * interval:
+                    continue
                 if car.pit_until is not None or car.retired:
                     steer, speed = 0.0, 0.0
                 if car.retired:
