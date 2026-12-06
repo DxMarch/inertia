@@ -1,0 +1,78 @@
+[project]
+name = "inertia"
+version = "0.1.0"
+description = "Team inertia's AI driver for the Cognition Grand Prix"
+readme = "README.md"
+# The official worker image runs Python 3.12 with PyTorch 2.6.0 (CUDA 12.4).
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies of the submitted policy. The official worker does not
+# install these: they must already be in its image, so keep this list minimal.
+dependencies = [
+    "numpy>=1.26,<3",
+]
+
+[dependency-groups]
+dev = [
+    "ruff",
+    "mypy",
+    "modal>=1.7.0",
+    "cognition-grand-prix-sim",
+]
+# Training only: never needed by the submitted policy at inference time.
+train = [
+    "torch==2.6.0",
+    "torchvision==0.21.0",
+]
+
+[tool.uv]
+# The official runner imports `driver:Drive` and `inertia` straight from
+# the source tree root, so this project is not built or installed as a package.
+package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
+cognition-grand-prix-sim = { git = "https://github.com/Zakee47/cognition-grand-prix-sim", rev = "e91c1b4f0de0121402864c60c7b5cb87870888aa" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes: undefined names, unused imports
+    "I",       # import sorting
+    "B",       # bugbear: likely bugs
+    "UP",      # pyupgrade
+    "SIM",     # simplifications
+    "NPY",     # NumPy-specific rules
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["inertia", "driver"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["inertia", "driver.py"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_return_any = true
+no_implicit_optional = true
+
+# The organizers' public simulator ships no py.typed marker; analyse it anyway so
+# mypy checks our use of Observation, Action and the rest.
+[[tool.mypy.overrides]]
+module = ["simulation.*", "f1tenth_gym.*"]
+follow_untyped_imports = true
+
+# PyTorch is only in the train group, which CI doesn't install.
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*"]
+ignore_missing_imports = true

@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # Runtime + dev groups only: the train group (PyTorch) is not needed here.
+      - name: Install
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check --output-format=github .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Mypy
+        run: uv run mypy
+
+      - name: Unit tests
+        run: uv run python -m unittest
+
+      # The weights we submit, pinned like a submission (see docs/MODELS.md).
+      - name: Fetch weights
+        env:
+          WEIGHTS_REPO: brooom/inertia-weights
+          WEIGHTS_SHA: 89aaee2f22eaeb092bce0766aa339d083241f6d1
+        run: |
+          mkdir -p weights
+          for f in inertia.weights.npz driver_config.json; do
+            curl -fsSL -o "weights/$f" "https://huggingface.co/$WEIGHTS_REPO/resolve/$WEIGHTS_SHA/$f"
+          done
+
+      # A full solo lap of our driver:Drive in the organizers' public simulator.
+      - name: Local lap (Spielberg)
+        run: uv run gp-sim lap --track spielberg --policy . --weights-dir weights

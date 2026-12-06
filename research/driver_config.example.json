@@ -1,1 +1,0 @@
-{"speed_cap": 8.0, "lost_speed": 1.5, "policy": "learned", "steer_ema": 0.5, "steer_rate": 0.25, "speed_gain": 1.15}
