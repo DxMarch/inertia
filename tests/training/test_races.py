@@ -57,11 +57,22 @@ class RaceTest(unittest.TestCase):
                 "latency_ms": {"p99": 1.2},
             }
         )
-        simulator = SimpleNamespace(RaceConfig=dict, run_race=simulation)
+        camera, look = Mock(), Mock()
+        simulator = SimpleNamespace(RaceConfig=dict, RaceCamera=camera, Look=look, run_race=simulation)
+
+        def simulate(_driver, config):
+            simulator.RaceCamera("track", "ignored", seed=config["seed"])
+            return simulation.return_value
+
+        simulation.side_effect = simulate
         weights = Path("staged")
         with patch("inertia.training.races.require_race_simulator", return_value=simulator):
             result = run_race(job, PolicySpec("test", lambda: driver, train_mean), weights)
         driver.load.assert_called_once_with(weights)
+        look.dataset.assert_called_once_with()
+        look.sample.assert_not_called()
+        camera.assert_called_once_with("track", look.dataset.return_value, seed=1)
+        self.assertIs(simulator.RaceCamera, camera)
         supplied_driver, config = simulation.call_args.args
         self.assertIs(supplied_driver, driver)
         self.assertEqual(
@@ -73,6 +84,7 @@ class RaceTest(unittest.TestCase):
                 opponents=3,
                 grid_slot=3,
                 difficulty="medium",
+                renderer="numpy",
                 pit_window=(2, 2),
                 max_strikes=5,
                 contact_penalty_s=5.0,
@@ -84,6 +96,10 @@ class RaceTest(unittest.TestCase):
         self.assertEqual(
             (result.contacts, result.wall_hits, result.track_limit_strikes, result.penalty_s), (1, 1, 3, 10)
         )
+        with patch("inertia.training.races.require_race_simulator", return_value=simulator):
+            run_race(replace(job, look="server"), PolicySpec("test", lambda: driver, train_mean), weights)
+        self.assertEqual(look.sample.call_args.args[1], "server")
+        camera.assert_called_with("track", look.sample.return_value, seed=1)
 
     def test_cli_preserves_solo_output_and_writes_race_outputs(self):
         row = Result("mean", "v1", Evaluation(0.1, {}))
@@ -112,3 +128,20 @@ class RaceTest(unittest.TestCase):
             self.assertNotIn("disqualifications", output.getvalue())
             self.assertIn("disqualifications", leaderboard.read_text())
             self.assertEqual(len(json.loads(details.read_text())), 8)
+            self.assertIn("race_look", leaderboard.read_text())
+            self.assertEqual({entry["job"]["look"] for entry in json.loads(details.read_text())}, {"dataset"})
+            main(
+                [
+                    "benchmark",
+                    "--format",
+                    "csv",
+                    "--race-leaderboard",
+                    str(leaderboard),
+                    "--race-details",
+                    str(details),
+                    "--race-look",
+                    "server",
+                ]
+            )
+            self.assertIn(",server,", leaderboard.read_text())
+            self.assertEqual({entry["job"]["look"] for entry in json.loads(details.read_text())}, {"server"})

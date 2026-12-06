@@ -166,5 +166,8 @@ track-limit, wall and contact strikes, and penalty seconds. The fifth strike
 disqualifies a car; car contacts and the third track-limit breach add 5 s each.
 Scoring finishes additionally require a stop and two dry compounds.
 
-The team's NumPy camera differs from the official race view; bot opponents
-and CPU inference timings do not reproduce portal race conditions.
+The benchmark's NumPy camera defaults to the garage-style `Look.dataset()`.
+Use `--race-look server` to reproduce the earlier benchmark's seeded server-style
+look. The race CSV/Markdown includes a `race_look` column and race JSON records
+the look on each job. Neither NumPy look reproduces the official camera,
+and bot opponents and CPU inference timings do not reproduce portal race conditions.

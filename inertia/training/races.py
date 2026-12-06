@@ -5,12 +5,15 @@ from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from statistics import mean
+from threading import Lock
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
+from unittest.mock import patch
 
+import numpy as np
 from simulation.grand_prix.circuits import EVENT_TRACKS
 
-from inertia.training.benchmark import Evaluation, Result
+from inertia.training.benchmark import Evaluation, Result, render
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import PolicySpec
 
@@ -18,6 +21,10 @@ RACE_SEEDS = (0, 1)
 CONTACT_PENALTY_S = 5.0
 LIMIT_PENALTY_S = 5.0
 LIMIT_PENALTY_THRESHOLD = 3
+RaceLook = Literal["dataset", "server"]
+RACE_LOOKS = ("dataset", "server")
+DEFAULT_RACE_LOOK: RaceLook = "dataset"
+_RACE_CAMERA_LOCK = Lock()
 
 
 @dataclass(frozen=True)
@@ -26,6 +33,7 @@ class RaceJob:
     version: str
     track: str
     seed: int
+    look: RaceLook = DEFAULT_RACE_LOOK
 
 
 @dataclass(frozen=True)
@@ -48,9 +56,9 @@ class RaceResult:
     action_p99_ms: float
 
 
-def race_jobs(results: Iterable[Result]) -> list[RaceJob]:
+def race_jobs(results: Iterable[Result], look: RaceLook = DEFAULT_RACE_LOOK) -> list[RaceJob]:
     return [
-        RaceJob(row.policy, row.version, track, seed)
+        RaceJob(row.policy, row.version, track, seed, look)
         for row in results
         for track in EVENT_TRACKS
         for seed in RACE_SEEDS
@@ -79,13 +87,25 @@ def run_race(job: RaceJob, spec: PolicySpec, weights: Path) -> RaceResult:
         opponents=3,
         grid_slot=3,
         difficulty="medium",
+        renderer="numpy",
         pit_window=(2, 2),
         max_strikes=5,
         contact_penalty_s=CONTACT_PENALTY_S,
         track_limit_penalty_threshold=LIMIT_PENALTY_THRESHOLD,
         track_limit_penalty_s=LIMIT_PENALTY_S,
     )
-    return summarize_race(job, sim.run_race(driver, config))
+    # PR #19 chooses the look internally; override it at the NumPy camera boundary.
+    with _RACE_CAMERA_LOCK:
+        camera = sim.RaceCamera
+
+        def make_camera(track: Any, _look: Any, *, seed: int) -> Any:
+            look = (
+                sim.Look.dataset() if job.look == "dataset" else sim.Look.sample(np.random.default_rng(seed), "server")
+            )
+            return camera(track, look, seed=seed)
+
+        with patch.object(sim, "RaceCamera", make_camera):
+            return summarize_race(job, sim.run_race(driver, config))
 
 
 def summarize_race(job: RaceJob, result: dict[str, Any]) -> RaceResult:
@@ -118,11 +138,11 @@ def run_registered_race(job: RaceJob, specs: dict[str, PolicySpec], models: Mode
     return run_race(job, specs[job.policy], models.path(job.policy, job.version) / "weights")
 
 
-def rank_races(offline: list[Result], races: Iterable[RaceResult]) -> list[Result]:
+def rank_races(offline: list[Result], races: Iterable[RaceResult], look: RaceLook = DEFAULT_RACE_LOOK) -> list[Result]:
     by_job = {race.job: race for race in races}
     ranked = []
     for row in offline:
-        runs = [by_job[job] for job in race_jobs([row])]
+        runs = [by_job[job] for job in race_jobs([row], look)]
         dsqs = sum(race.disqualified for race in runs)
         finishers = [race for race in runs if race.finished and not race.disqualified]
         # Reserve P5 for unclassified results so progress-at-retirement is not treated as a finishing position.
@@ -147,3 +167,7 @@ def rank_races(offline: list[Result], races: Iterable[RaceResult]) -> list[Resul
         rank = (dsqs, position, mean_time, row.policy, row.version)
         ranked.append((rank, Result(row.policy, row.version, Evaluation(row.evaluation.score, metrics))))
     return [row for _, row in sorted(ranked, key=lambda entry: entry[0])]
+
+
+def render_races(offline: list[Result], races: Iterable[RaceResult], fmt: str, look: RaceLook) -> str:
+    return render(rank_races(offline, races, look), fmt, score_label="offline_score", metadata={"race_look": look})
