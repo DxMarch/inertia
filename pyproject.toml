@@ -17,6 +17,7 @@ dev = [
     "mypy",
     "modal>=1.7.0",
     "cognition-grand-prix-sim",
+    "mlflow>=3.18.0",
 ]
 # Training only: never needed by the submitted policy at inference time.
 train = [
@@ -71,3 +72,8 @@ no_implicit_optional = true
 [[tool.mypy.overrides]]
 module = ["simulation.*", "f1tenth_gym.*"]
 follow_untyped_imports = true
+
+# PyTorch is only in the train group, which CI doesn't install.
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*"]
+ignore_missing_imports = true

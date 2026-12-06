@@ -36,6 +36,17 @@ jobs:
       - name: Unit tests
         run: uv run python -m unittest
 
+      # The weights we submit, pinned like a submission (see docs/MODELS.md).
+      - name: Fetch weights
+        env:
+          WEIGHTS_REPO: brooom/inertia-weights
+          WEIGHTS_SHA: e9d83a66fd339d5e808aae3fae35d6a915ed5c10
+        run: |
+          mkdir -p weights
+          for f in inertia.weights.npz driver_config.json; do
+            curl -fsSL -o "weights/$f" "https://huggingface.co/$WEIGHTS_REPO/resolve/$WEIGHTS_SHA/$f"
+          done
+
       # A full solo lap of our driver:Drive in the organizers' public simulator.
       - name: Local lap (Spielberg)
-        run: uv run gp-sim lap --track spielberg --policy .
+        run: uv run gp-sim lap --track spielberg --policy . --weights-dir weights
