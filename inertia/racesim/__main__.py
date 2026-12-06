@@ -1,7 +1,7 @@
 """Race our driver locally against map-aware opponents with the Godot-style camera.
 
     uv run python -m inertia.racesim --track spielberg --policy . [--weights-dir DIR] [--laps 3]
-        [--opponents 3] [--grid-slot 3] [--video race.mp4] [--deadline-ms 0]
+        [--opponents 6] [--grid-slot 3] [--video race.mp4] [--deadline-ms 0]
         [--opponent-policy DIR [--opponent-entry-point driver:Drive] [--opponent-weights-dir DIR]]
 
 Opponents are noisy scripted cars unless `--opponent-policy` names a driver to race against
@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--entry-point", default="driver:Drive")
     parser.add_argument("--weights-dir", type=Path)
     parser.add_argument("--laps", type=int, default=3)
-    parser.add_argument("--opponents", type=int, default=3)
+    parser.add_argument("--opponents", type=int, default=6)
     parser.add_argument("--grid-slot", type=int, default=3)
     parser.add_argument("--qualifying-laps", type=int, default=0, help="solo timed laps per car to set the grid")
     parser.add_argument("--qualifying-deadline-ms", type=float, default=QUALIFYING_DEADLINE_MS, help="0 = off")

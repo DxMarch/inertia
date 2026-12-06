@@ -4,7 +4,7 @@ A local race that looks and behaves more like the competition than a solo practi
 
 ```sh
 uv run python -m inertia.racesim --track spa --policy . [--weights-dir <weights folder>] \
-    [--laps 3] [--opponents 3] [--grid-slot 3] [--video race.mp4]
+    [--laps 3] [--opponents 6] [--grid-slot 3] [--video race.mp4]
 # race copies of another driver (ours, an older checkpoint, a teacher) instead of scripted cars
 uv run python -m inertia.racesim --track spa --policy . --opponent-policy <dir> \
     [--opponent-entry-point driver:Drive] [--opponent-weights-dir <dir>]

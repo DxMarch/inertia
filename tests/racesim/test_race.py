@@ -23,7 +23,7 @@ class SlowDriver:
 class RaceTest(unittest.TestCase):
     def test_short_race_gives_race_observations(self):
         driver = SlowDriver()
-        result = run_race(driver, RaceConfig(track="Spielberg", laps=3, cutoff_s=3.0))
+        result = run_race(driver, RaceConfig(track="Spielberg", laps=3, opponents=3, cutoff_s=3.0))
         self.assertEqual(driver.race_info["total_laps"], 3)
         obs = driver.observations[-1]
         self.assertEqual(obs.frame.shape, (240, 320, 3))
@@ -38,7 +38,7 @@ class RaceTest(unittest.TestCase):
 
     def test_standing_grid_and_lights_out(self):
         driver = SlowDriver()
-        config = RaceConfig(grid_slot=2, seed=0, cutoff_s=0.6, random_look=False)
+        config = RaceConfig(opponents=3, grid_slot=2, seed=0, cutoff_s=0.6, random_look=False)
         lights: list[int] = []
         poses: list[np.ndarray] = []
 
@@ -84,7 +84,9 @@ class PolicyOpponentTest(unittest.TestCase):
             made.append(SlowDriver())
             return made[-1]
 
-        result = run_race(SlowDriver(), RaceConfig(track="Spielberg", laps=3, cutoff_s=1.0), opponent_factory=factory)
+        result = run_race(
+            SlowDriver(), RaceConfig(track="Spielberg", laps=3, opponents=3, cutoff_s=1.0), opponent_factory=factory
+        )
         self.assertEqual(len(made), 3)
         self.assertTrue(all(driver.observations for driver in made))
         self.assertIn("opponent_latency_ms", result)
