@@ -70,14 +70,14 @@ class Look:
     @classmethod
     def dataset(cls) -> "Look":
         return cls(
-            GROUNDS[0],
-            TARMACS[0],
-            (235, 225, 220),
+            (75, 101, 63),  # the dataset's grass, mauve road and light edge band, as the Godot camera
+            (105, 90, 93),
+            (182, 161, 160),
             (62, 104, 178),
             (196, 208, 222),
             14.0,
             6.0,
-            0.045,
+            0.047,
             kerbs=False,
             runoff=False,
             walls=False,
@@ -95,8 +95,8 @@ class Look:
             sun = (float(rng.uniform(0.1, 0.9)), float(rng.uniform(-0.05, 0.15))) if rng.random() < 0.4 else None
             return replace(
                 cls.dataset(),
-                ground=jitter(GROUNDS[rng.integers(len(GROUNDS))], 10),
-                tarmac=jitter(TARMACS[rng.integers(len(TARMACS))], 6),
+                ground=jitter(cls.dataset().ground, 8),
+                tarmac=jitter(cls.dataset().tarmac, 6),
                 tarmac_mottle=float(rng.uniform(8, 20)),
                 sun=sun,
             )

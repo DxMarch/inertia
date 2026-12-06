@@ -191,7 +191,7 @@ def run_race(
     """
     rng = np.random.default_rng(config.seed)
     track = RaceTrack.load(config.track)
-    look = Look.sample(rng) if config.random_look else Look()
+    look = Look.sample(rng, "dataset") if config.random_look else Look.dataset()
     qualifying = None
     if config.qualifying_laps:
         quali_config = replace(config, laps=config.qualifying_laps, deadline_ms=config.qualifying_deadline_ms)
