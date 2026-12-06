@@ -89,6 +89,11 @@ modal volume put gp-data research/dagger_data/iter0 dagger/iter0
 modal run research/scripts/model_v1/train_dagger.py --name d0 --dagger iter0 --epochs 25
 ```
 
+Iteration 0 result (learner = round-1 model, expert lat 7 / brake 8, 108 rollouts on Spielberg/Silverstone/Spa,
+~36k frames; Zandvoort held out of the DAgger data): the student laps cleanly at `speed_gain` 1.0 with `steer_ema` 0.8.
+Sum of one lap per track (seeds 0-2): cv 401 s → round-1 model 305 s (gain 1.15) → **d0-all 251 s** (oracle 246 s at the
+same limits). Held-out Zandvoort alone: 62.6 s → 54.1 s. Godot held-out steering did not regress (MAE 0.028, corr 0.95).
+
 Caveat: DAgger frames come from the sim camera, which differs from the Godot camera. `train_dagger.py` mixes both and
 reports Godot held-out metrics to catch regressions; the dedicated speed head sees expert speeds only on sim frames.
 
