@@ -7,10 +7,26 @@ from simulation.grand_prix.policy import Action, Observation, OpponentReading, R
 
 from inertia.racing_line.driver import Driver, _traffic_cap
 from inertia.racing_line.edges import Corridor, measure
+from inertia.racing_line.track import build_track
 from tests.racing_line.test_track import circle
 
 
 class RacingLineTest(unittest.TestCase):
+    def test_brakes_using_the_same_station_match_as_steering(self):
+        driver = Driver()
+        track = build_track(*circle())
+        assert track is not None
+        curvature = np.zeros_like(track.curvature)
+        curvature[track.indices(np.array(4.25))] = 0.19
+        limits = np.full_like(track.speed_squared, 49.0)
+        limits[track.indices(np.array(2.5))] = 4.0
+        driver.track = replace(track, curvature=curvature, speed_squared=limits)
+        road = Corridor(np.array([-1.1, 0.0, 0.0]), np.array([1.1, 0.0, 0.0]), 1.0, 3.5)
+        target = driver._follow(road, 0.0, 0.0, 0.19, 4.0, 1.0, Action(0.0, 7.0))
+        self.assertIsNotNone(target)
+        assert target is not None
+        self.assertEqual(target[1], 2.0)
+
     def test_grid_rollout_is_not_part_of_the_periodic_lap(self):
         driver = Driver()
         driver._station = 103.0

@@ -145,7 +145,8 @@ class Driver(Baseline):
         if track is None or abs(math.atan(road.centre[1] + 2 * road.centre[2] * road.near)) > 0.50:
             return None
         anchor = self._station + _ANCHOR * math.cos(angle) + centre * math.sin(angle)
-        indices = track.indices(anchor + self._offset + _SEARCH)
+        candidates = anchor + self._offset + _SEARCH
+        indices = track.indices(candidates)
         errors = np.abs(track.curvature[indices] - curvature)
         best = int(np.argmin(errors + np.abs(_SEARCH) * 0.014))
         if errors[best] > 0.13 or not track.observed[indices[best]]:
@@ -173,7 +174,8 @@ class Driver(Baseline):
         if len(xs) < 3 or np.any((predicted < right + 0.25) | (predicted > left - 0.25)):
             return None
         self._blend = blend
-        profile_index = int(track.indices(np.asarray(self._station + self._offset + 0.5)))
+        matched_station = self._station + candidates[best] - anchor
+        profile_index = int(track.indices(np.asarray(matched_station + 0.5)))
         safe_grip = max(0.0, min(1.0, grip))
         plan = math.sqrt(safe_grip * min(track.speed_squared[profile_index], 4.2 / max(abs(turn), 1e-4)))
         return steer, min(camera.target_speed_mps, plan)
