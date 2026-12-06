@@ -290,7 +290,11 @@ class GodotCamera:
         if not os.environ.get("DISPLAY"):
             command = ["xvfb-run", "-a", "-s", "-screen 0 640x480x24", *command]
         self._process = subprocess.Popen(
-            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            preexec_fn=_die_with_parent,
         )
         deadline = time.monotonic() + 120
         while True:
@@ -354,6 +358,14 @@ class GodotCamera:
 
     def __del__(self) -> None:
         self.close()
+
+
+def _die_with_parent() -> None:
+    """In the renderer's own session, still stop it if the race process is killed (Linux)."""
+    with contextlib.suppress(OSError, AttributeError):
+        import ctypes
+
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
 
 
 def _free_port() -> int:
