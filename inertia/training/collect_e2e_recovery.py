@@ -10,12 +10,13 @@ from simulation.grand_prix.policy import Action, Observation
 from simulation.grand_prix.time_trial import TimeTrialConfig, run_lap
 
 from inertia.perception.cv_planner import Driver as Expert
+from inertia.perception.cv_planner import PlannerParams
 from inertia.perception.e2e_imitation import Driver
 
 
 class Collector:
     def __init__(self, seed: int, student: Callable[[Observation], Action] | None = None) -> None:
-        self.expert = Expert()
+        self.expert = Expert(PlannerParams())
         self.student = student
         self.rng = np.random.default_rng(seed)
         self.perturbation = 0.0

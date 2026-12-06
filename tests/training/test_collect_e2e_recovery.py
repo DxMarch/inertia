@@ -11,6 +11,13 @@ from inertia.training.collect_e2e_recovery import Collector
 
 
 class CollectorTest(unittest.TestCase):
+    def test_uses_original_expert_speed_on_a_clear_straight(self):
+        collector = Collector(seed=11)
+        frame = np.full((120, 160, 3), 90, dtype=np.uint8)
+        action = collector(Observation(frame, 4.0, 0, "practice"))
+        self.assertAlmostEqual(action.target_speed_mps, 6.8)
+        self.assertAlmostEqual(collector.actions[0][1], 6.8)
+
     def test_collects_expert_labels_even_when_student_drives(self):
         student = Mock(return_value=Action(0.08, 4.0))
         collector = Collector(seed=11, student=student)
