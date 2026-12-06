@@ -59,11 +59,12 @@ def fixtures(track: RaceTrack) -> list[Fixture]:
     ]
 
 
+FALLBACK_ENTRY_M = 10.0
 _LANES: dict[str, PitLane] = {}
 
 
 def pit_lane(track: RaceTrack) -> PitLane:
-    """Along the pit building when the venue has one, else 40 m on the right from the start line."""
+    """Along the pit building when the venue has one, else 40 m on the right from 10 m past the line."""
     if track.name not in _LANES:
         _LANES[track.name] = _build_pit_lane(track)
     return _LANES[track.name]
@@ -73,7 +74,8 @@ def _build_pit_lane(track: RaceTrack) -> PitLane:
     g = track.geometry
     building = next((f for f in fixtures(track) if f.pit), None)
     if building is None:
-        return PitLane(0.0, 40.0, 20.0, -(float(g.width_at(0.0)[0]) + 0.9))
+        # past the line, so a stop asked for once the window opens on that lap is still served
+        return PitLane(FALLBACK_ENTRY_M, 40.0, 20.0, -(float(g.width_at(FALLBACK_ENTRY_M)[0]) + 0.9))
     at = g.project(building.x, building.y)
     side = math.copysign(1.0, at.lateral_m)
     edge = float(g.width_at(at.s_m)[0 if side < 0 else 1])

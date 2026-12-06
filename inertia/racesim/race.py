@@ -385,7 +385,11 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
         rate = DEFAULT_COMPOUND_SPECS[car.compound]["wear_rate"] * config.track_degradation * config.wear_scale
         car.wear = min(1.0, car.wear + delta * per_m * load * rate)
         car.tyre_age_m += delta
-    excess = max(wheel_track_excesses(pose[0], pose[1], pose[2], lambda x, y: _sl(g, x, y), g.width_at, agent.params))
+    excess = max(
+        wheel_track_excesses(
+            pose[0], pose[1], pose[2], lambda x, y: _sl(g, x, y, car.segment), g.width_at, agent.params
+        )
+    )
     outside = excess > 1e-12
     if car.qualifying is not None:
         car.qualifying.advance(car.travelled, length, outside, now)
@@ -422,8 +426,10 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
             _retire(car, "damage", config)
 
 
-def _sl(g, x: float, y: float) -> tuple[float, float]:
-    p = g.project(x, y)
+def _sl(g, x: float, y: float, segment: int) -> tuple[float, float]:
+    # Wheels are projected near the car's own segment (±3 m), so a wheel on another part of the
+    # circuit where the roads overlap (Suzuka's crossover, Norisring's hairpin) still counts as off.
+    p = g.project(x, y, segment, window=8)
     return p.s_m, p.lateral_m
 
 
