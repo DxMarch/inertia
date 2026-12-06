@@ -161,16 +161,22 @@ uv run --group train python -m inertia.training --backend modal benchmark --form
 
 The solo table still goes to stdout. Each entrant starts fourth against three
 medium bots for three laps on each public circuit, with seeds 0 and 1. Modal
-runs each artifact/circuit/seed separately. The race table ranks fewest
-disqualifications first, then best average finishing position (P5 for a DNF
-or DSQ in the four-car field), then lowest mean penalty-adjusted finish time.
+runs each artifact/circuit/seed separately. The race table ranks most scoring
+finishes first, then fewest disqualifications, best average finishing position
+(P5 for a DNF or DSQ in the four-car field), and lowest mean penalty-adjusted
+finish time. Scoring finishes require a stop and two dry compounds. For
+classified finishes that scored zero, `unscored_no_stop` counts those without
+a stop and `unscored_after_stop` counts those that stopped without satisfying
+the compound rule.
 Individual results include raw and adjusted time, position, retirement,
 track-limit, wall and contact strikes, and penalty seconds. The fifth strike
 disqualifies a car; car contacts and the third track-limit breach add 5 s each.
-Scoring finishes additionally require a stop and two dry compounds.
 
-The team's NumPy camera differs from the official race view; bot opponents
-and CPU inference timings do not reproduce portal race conditions.
+The benchmark's NumPy camera defaults to the garage-style `Look.dataset()`.
+Use `--race-look server` to reproduce the earlier benchmark's seeded server-style
+look. The race CSV/Markdown includes a `race_look` column and race JSON records
+the look on each job. Neither NumPy look reproduces the official camera,
+and bot opponents and CPU inference timings do not reproduce portal race conditions.
 
 ### Classical planner tuning
 

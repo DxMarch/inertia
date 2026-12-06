@@ -13,7 +13,14 @@ from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import registry
-from inertia.training.races import race_jobs, rank_races, require_race_simulator, run_registered_race
+from inertia.training.races import (
+    DEFAULT_RACE_LOOK,
+    RACE_LOOKS,
+    race_jobs,
+    render_races,
+    require_race_simulator,
+    run_registered_race,
+)
 from inertia.training.solo import lap_jobs, rank_laps, run_registered_lap
 
 
@@ -43,6 +50,9 @@ def main(argv: list[str] | None = None) -> None:
     benchmark.add_argument("--lap-details", type=Path, help="write per-circuit results to this JSON file")
     benchmark.add_argument("--race-leaderboard", type=Path, help="also run multi-car races and write their leaderboard")
     benchmark.add_argument("--race-details", type=Path, help="write individual multi-car results to this JSON file")
+    benchmark.add_argument(
+        "--race-look", choices=RACE_LOOKS, help=f"NumPy camera look for multi-car races (default: {DEFAULT_RACE_LOOK})"
+    )
     args = parser.parse_args(argv)
     models = ModelRegistry(args.registry)
 
@@ -82,6 +92,9 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--lap-details requires closed-loop benchmarking")
         if args.race_details is not None and args.race_leaderboard is None:
             parser.error("--race-details requires --race-leaderboard")
+        if args.race_look is not None and args.race_leaderboard is None:
+            parser.error("--race-look requires --race-leaderboard")
+        race_look = args.race_look or DEFAULT_RACE_LOOK
         if args.race_leaderboard is not None:
             if args.offline_only:
                 parser.error("--race-leaderboard requires closed-loop benchmarking")
@@ -105,7 +118,7 @@ def main(argv: list[str] | None = None) -> None:
                 races = (
                     []
                     if args.race_leaderboard is None
-                    else list(race_remote.starmap((job, args.plugin) for job in race_jobs(rows)))
+                    else list(race_remote.starmap((job, args.plugin) for job in race_jobs(rows, race_look)))
                 )
         else:
             specs = registry(args.plugin)
@@ -120,7 +133,7 @@ def main(argv: list[str] | None = None) -> None:
             races = (
                 []
                 if args.race_leaderboard is None
-                else [run_registered_race(job, specs, models) for job in race_jobs(rows)]
+                else [run_registered_race(job, specs, models) for job in race_jobs(rows, race_look)]
             )
         if missing:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
@@ -135,7 +148,7 @@ def main(argv: list[str] | None = None) -> None:
             args.lap_details.write_text(json.dumps([asdict(lap) for lap in laps], indent=2) + "\n")
         if args.race_leaderboard is not None:
             args.race_leaderboard.parent.mkdir(parents=True, exist_ok=True)
-            args.race_leaderboard.write_text(render(rank_races(rows, races), args.format, score_label="offline_score"))
+            args.race_leaderboard.write_text(render_races(rows, races, args.format, race_look))
         if args.race_details is not None:
             args.race_details.parent.mkdir(parents=True, exist_ok=True)
             args.race_details.write_text(json.dumps([asdict(race) for race in races], indent=2) + "\n")
