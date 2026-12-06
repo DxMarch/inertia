@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from inertia.policy.cnn import CHECKPOINT, FORMAT, LearnedPolicy, load_checkpoint
+from inertia.policy.cnn import CHECKPOINT, FORMAT, LearnedPolicy, limit_blas_threads, load_checkpoint
 
 CROP = [40, 120, 0, 160]  # pooled rows 40..120, all columns: 80x160
 STRIDES = [4, 2]
@@ -88,6 +88,24 @@ class LearnedPolicyTest(unittest.TestCase):
         steer, speed = policy.predict(np.full((240, 320, 3), 200, np.uint8), 4.0)
         self.assertLessEqual(abs(steer), 0.4)
         self.assertTrue(0.0 <= speed <= 8.0)
+
+    def test_fast_pooling_matches_mean_pooling(self):
+        write_checkpoint(self.dir)
+        net = LearnedPolicy(self.dir).net
+        frame = np.random.default_rng(1).integers(0, 256, (240, 320, 3), dtype=np.uint8)
+        top, bottom, left, right = CROP
+        pooled = frame.reshape(120, 2, 160, 2, 3).mean(axis=(1, 3), dtype=np.float64)[top:bottom, left:right]
+        expected = (pooled / 255.0 - 0.5) / 0.25
+        np.testing.assert_allclose(net.preprocess(frame), expected, atol=1e-5)
+        small = frame[::2, ::2]
+        expected_small = (small[top:bottom, left:right] / 255.0 - 0.5) / 0.25
+        np.testing.assert_allclose(net.preprocess(small), expected_small, atol=1e-5)
+
+    def test_limits_blas_threads_at_load(self):
+        write_checkpoint(self.dir)
+        policy = LearnedPolicy(self.dir)
+        self.assertIsInstance(policy.blas_single_thread, bool)
+        self.assertIs(limit_blas_threads(), policy.blas_single_thread)  # safe to call again
 
     def test_rejects_missing_or_bad_checkpoints(self):
         with self.assertRaises(FileNotFoundError):

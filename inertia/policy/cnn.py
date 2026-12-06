@@ -4,7 +4,9 @@ The checkpoint `inertia.weights.npz` holds float32 tensors with batch norm alrea
 the convolutions, plus a JSON `meta` string describing preprocessing and the layer layout.
 """
 
+import ctypes
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,41 @@ CHECKPOINT = "inertia.weights.npz"
 FORMAT = "inertia-cnn-v1"
 
 Weights = dict[str, np.ndarray]
+
+# NumPy's bundled OpenBLAS: (library glob, thread-count setter), newest naming first.
+_OPENBLAS_SETTERS = (
+    ("libscipy_openblas64_*.so*", "scipy_openblas_set_num_threads64_"),
+    ("libscipy_openblas*.so*", "scipy_openblas_set_num_threads"),
+    ("libopenblas64_*.so*", "openblas_set_num_threads64_"),
+    ("libopenblas*.so*", "openblas_set_num_threads"),
+)
+
+
+# Adapted from _limit_blas_threads in the template's participants/pretrained_policy.py:
+# https://github.com/Zakee47/cognition-grand-prix-contestant-template/blob/main/participants/pretrained_policy.py
+def limit_blas_threads() -> bool:
+    """Run NumPy's bundled OpenBLAS on one thread; return whether it worked.
+
+    The worker imports NumPy before the policy and sets no environment variables, so
+    OPENBLAS_NUM_THREADS comes too late. Left alone, OpenBLAS starts a thread per core and our
+    small matrix products contend on the shared machine: practice hit driver_timeout with
+    34-40 ms steps and a 171 ms stall.
+    """
+    mode = getattr(os, "RTLD_NOLOAD", None)
+    if mode is None:
+        return False
+    libs = Path(np.__file__).resolve().parents[1] / "numpy.libs"
+    for pattern, symbol in _OPENBLAS_SETTERS:
+        for library in libs.glob(pattern):
+            try:
+                setter = getattr(ctypes.CDLL(str(library), mode=mode), symbol)
+            except (OSError, AttributeError):
+                continue
+            setter.argtypes = (ctypes.c_int,)
+            setter.restype = None
+            setter(1)
+            return True
+    return False
 
 
 def load_checkpoint(path: Path) -> tuple[dict[str, Any], Weights]:
@@ -65,12 +102,15 @@ class Network:
         p = h // 120
         if p < 1 or h != 120 * p or w != 160 * p:
             raise ValueError(f"unsupported frame shape {frame.shape}")
-        pooled = (
-            frame.astype(np.float32) if p == 1 else frame.reshape(120, p, 160, p, 3).mean(axis=(1, 3), dtype=np.float32)
-        )
         top, bottom, left, right = self.crop
-        x = pooled[top:bottom, left:right]
-        return np.asarray((x * (1.0 / 255.0) - self.mean) * self.inv_std, dtype=np.float32)
+        # Crop before pooling and pool by summing strided views: ~10x faster than a multi-axis mean.
+        x = frame[top * p : bottom * p, left * p : right * p].astype(np.float32)
+        if p == 2:
+            x = (x[0::2, 0::2] + x[0::2, 1::2]) + (x[1::2, 0::2] + x[1::2, 1::2])
+        elif p > 2:
+            x = x.reshape(bottom - top, p, right - left, p, 3).sum(axis=(1, 3), dtype=np.float32)
+        scale = self.inv_std * np.float32(1.0 / (p * p * 255.0))
+        return np.asarray(x * scale - self.mean * self.inv_std, dtype=np.float32)
 
     def forward(self, frame: np.ndarray, extra: Sequence[float] = ()) -> np.ndarray:
         x = self.preprocess(frame)  # HWC
@@ -96,6 +136,7 @@ class LearnedPolicy:
     """Predicts (steering rad, target speed m/s) from one camera frame and the current speed."""
 
     def __init__(self, weights_dir: Path) -> None:
+        self.blas_single_thread = limit_blas_threads()
         self.meta, weights = load_checkpoint(Path(weights_dir) / CHECKPOINT)
         self.net = Network(self.meta, weights)
         self.steer_index = int(self.meta["steer_index"])
