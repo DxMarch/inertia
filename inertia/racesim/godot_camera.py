@@ -27,11 +27,11 @@ from inertia.racesim.track import RaceTrack
 from inertia.racesim.venue import RAMP_M, pit_lane
 
 PROJECT = Path(__file__).with_name("godot")
-GRASS = (92, 132, 62)
-TARMAC = (78, 78, 82)
+GRASS = (51, 74, 37)
+TARMAC = (43, 44, 46)
 LINE = (236, 236, 234)
 LINE_WIDTH_M = 0.035
-SCENE_VERSION = 3  # bump when build_scene changes, to refresh cached scenes
+SCENE_VERSION = 7  # bump when build_scene changes, to refresh cached scenes
 
 
 def find_godot() -> str:
@@ -51,6 +51,9 @@ class _Mesh:
         self.roughness = roughness
 
     def quad(self, a, b, c, d, colour: tuple[int, int, int]) -> None:
+        # Godot lights a face by its winding: wind every quad the same way, as seen from above.
+        if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0:
+            a, b, c, d = a, d, c, b
         for p in (a, b, c, a, c, d):
             self.vertices.extend((float(p[0]), float(p[1]), float(p[2])))
             self.colours.extend(colour)
@@ -112,7 +115,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
                 )
                 inner = outer
 
-    lane = pit_lane(track)
+    lane = pit_lane(track)  # drawn over the kerbs and run-off it replaces
     lane_side = 1.0 if lane.lateral_m > 0 else -1.0
     edge = 0 if lane_side < 0 else 1
     for k in range(int(lane.length_m / step)):
@@ -122,17 +125,17 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
         road = float(g.width_at(s0 % g.length_m)[edge])
         outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
         surface.quad(
-            at(s0, lane_side * road, 0.001),
-            at(s1, lane_side * road, 0.001),
-            at(s1, lane_side * outer, 0.001),
-            at(s0, lane_side * outer, 0.001),
+            at(s0, lane_side * road, 0.008),
+            at(s1, lane_side * road, 0.008),
+            at(s1, lane_side * outer, 0.008),
+            at(s0, lane_side * outer, 0.008),
             TARMAC,
         )
         surface.quad(
-            at(s0, lane_side * outer, 0.002),
-            at(s1, lane_side * outer, 0.002),
-            at(s1, lane_side * (outer + LINE_WIDTH_M), 0.002),
-            at(s0, lane_side * (outer + LINE_WIDTH_M), 0.002),
+            at(s0, lane_side * outer, 0.009),
+            at(s1, lane_side * outer, 0.009),
+            at(s1, lane_side * (outer + LINE_WIDTH_M), 0.009),
+            at(s0, lane_side * (outer + LINE_WIDTH_M), 0.009),
             LINE,
         )
     ground = _Mesh(1.0)

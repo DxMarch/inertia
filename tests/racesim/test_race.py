@@ -80,3 +80,17 @@ class PitLaneTest(unittest.TestCase):
         self.assertAlmostEqual(stopped, config.pit_box_s, delta=0.05)
         expected = pit_lane(track).length_m / config.pit_speed_mps + config.pit_box_s
         self.assertAlmostEqual(t, expected, delta=0.1)
+
+
+class BotPitTest(unittest.TestCase):
+    def test_bot_requests_its_stop_for_the_lap_it_reaches_the_box(self):
+        from inertia.racesim.race import Car, RaceConfig, _bot_pit
+
+        config = RaceConfig(track="Spielberg", laps=4, pit_window=(2, 3))
+        car = Car(0, (255, 0, 0), "medium")
+        car.wear = 0.9
+        _bot_pit(car, 1, config, 1000.0)
+        self.assertFalse(car.pit_requested)
+        _bot_pit(car, 2, config, 1000.0)
+        self.assertTrue(car.pit_requested)
+        self.assertNotEqual(car.pit_compound, "medium")
