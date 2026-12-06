@@ -1,0 +1,246 @@
+"""Onboard camera rendered by Godot 4, like the race server, instead of the NumPy approximation.
+
+The circuit is built from the public map (road, white edge lines, red and white kerbs, run-off
+surfaces, barriers as walls, hills) and handed to `godot/server.gd`, which renders one frame per
+request over a local socket. Godot runs its OpenGL renderer, so it works on a GPU or on CPU through
+Mesa's llvmpipe; without a display it is started under `xvfb-run`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from inertia.racesim.camera import BARRIER_COLOURS, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
+from inertia.racesim.track import RaceTrack
+
+PROJECT = Path(__file__).with_name("godot")
+GRASS = (92, 132, 62)
+TARMAC = (78, 78, 82)
+LINE = (236, 236, 234)
+LINE_WIDTH_M = 0.035
+WALL_HEIGHT_M = 0.14
+
+
+def find_godot() -> str:
+    for candidate in (os.environ.get("INERTIA_GODOT"), shutil.which("godot"), shutil.which("godot4")):
+        if candidate:
+            return candidate
+    local = sorted(Path.home().glob("godot/Godot_v4*_linux.x86_64"))
+    if local:
+        return str(local[-1])
+    raise FileNotFoundError("Godot 4 not found: set INERTIA_GODOT or put `godot` on PATH")
+
+
+class _Mesh:
+    def __init__(self, roughness: float = 0.9) -> None:
+        self.vertices: list[float] = []
+        self.colours: list[int] = []
+        self.roughness = roughness
+
+    def quad(self, a, b, c, d, colour: tuple[int, int, int]) -> None:
+        for p in (a, b, c, a, c, d):
+            self.vertices.extend((float(p[0]), float(p[1]), float(p[2])))
+            self.colours.extend(colour)
+
+    def as_json(self) -> dict:
+        return {"vertices": self.vertices, "colours": self.colours, "roughness": self.roughness}
+
+
+def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) -> list[dict]:
+    """Triangle meshes of the circuit in sim coordinates (x, y, z up), coloured per vertex."""
+    rng = np.random.default_rng(seed)
+    g, runoff = track.geometry, track.runoff
+    stations = np.arange(0.0, g.length_m, step).tolist()
+    segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1).tolist()
+    surface, walls = _Mesh(), _Mesh(0.7)
+
+    def at(s: float, lateral: float, z: float = 0.0) -> tuple[float, float, float]:
+        x, y, _ = g.point_at(s % g.length_m, lateral)
+        return x, y, z
+
+    for k, s0 in enumerate(stations):
+        s1 = s0 + step
+        seg = segments[k]
+        widths = g.width_at(s0)
+        surface.quad(
+            at(s0, -widths[0] + LINE_WIDTH_M),
+            at(s1, -widths[0] + LINE_WIDTH_M),
+            at(s1, widths[1] - LINE_WIDTH_M),
+            at(s0, widths[1] - LINE_WIDTH_M),
+            TARMAC,
+        )
+        for side, sign in ((0, -1.0), (1, 1.0)):
+            inner = widths[side]
+            surface.quad(
+                at(s0, sign * (inner - LINE_WIDTH_M)),
+                at(s1, sign * (inner - LINE_WIDTH_M)),
+                at(s1, sign * inner),
+                at(s0, sign * inner),
+                LINE,
+            )
+            profile = runoff.profiles[runoff.edges[seg, side]]
+            for kind, band in profile.bands:
+                outer = inner + band
+                if kind in ("flat", "sawtooth"):
+                    colour = KERB_RED if k % 2 == 0 else KERB_WHITE
+                    lift = 0.006 if kind == "sawtooth" else 0.003
+                else:
+                    base = np.asarray(SURFACE_COLOURS.get(kind, GRASS), float)
+                    grain = 22 if kind == "gravel" else 4
+                    r, gr, b = (int(v) for v in np.clip(base + rng.normal(0, grain), 0, 255))
+                    colour = (r, gr, b)
+                    lift = 0.0
+                surface.quad(
+                    at(s0, sign * inner, lift),
+                    at(s1, sign * inner, lift),
+                    at(s1, sign * outer, lift),
+                    at(s0, sign * outer, lift),
+                    colour,
+                )
+                inner = outer
+            wall = BARRIER_COLOURS[profile.barrier]
+            dim = 0.9 if (k // 4) % 2 else 1.0
+            shade = (int(wall[0] * dim), int(wall[1] * dim), int(wall[2] * dim))
+            lateral = sign * (inner + 0.02)
+            walls.quad(
+                at(s0, lateral), at(s1, lateral), at(s1, lateral, WALL_HEIGHT_M), at(s0, lateral, WALL_HEIGHT_M), shade
+            )
+    ground = _Mesh(1.0)
+    xs, ys = g.xs, g.ys
+    cx, cy = float(xs.mean()), float(ys.mean())
+    reach = float(max(np.ptp(xs), np.ptp(ys))) + 60.0
+    ground.quad(
+        (cx - reach, cy - reach, -0.004),
+        (cx + reach, cy - reach, -0.004),
+        (cx + reach, cy + reach, -0.004),
+        (cx - reach, cy + reach, -0.004),
+        GRASS,
+    )
+    hills = _Mesh(1.0)
+    radius = reach * 0.9
+    phases = rng.uniform(0, 2 * math.pi, 4)
+    n = 180
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        h0, h1 = (
+            6 + sum(amp * math.sin(f * a + p) for f, amp, p in zip((2, 5, 11, 3), (3, 2, 1, 1.5), phases, strict=True))
+            for a in (a0, a1)
+        )
+        p0, p1 = (
+            (cx + radius * math.cos(a0), cy + radius * math.sin(a0)),
+            (cx + radius * math.cos(a1), cy + radius * math.sin(a1)),
+        )
+        hills.quad((*p0, -0.01), (*p1, -0.01), (*p1, max(h1, 1.0)), (*p0, max(h0, 1.0)), (84, 112, 62))
+    return [ground.as_json(), surface.as_json(), walls.as_json(), hills.as_json()]
+
+
+@dataclass
+class GodotCamera:
+    """Same interface as `RaceCamera.render`: pose in, (height, width, 3) uint8 RGB frame out."""
+
+    track: RaceTrack
+    width: int = 320
+    height: int = 240
+    hfov_deg: float = 100.0
+    cam_height: float = 0.20
+    pitch_deg: float = 8.0
+    seed: int = 0
+    port: int = 0
+    _process: subprocess.Popen | None = field(default=None, init=False, repr=False)
+    _sock: socket.socket | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        cache = Path(tempfile.gettempdir()) / "inertia-racesim"
+        cache.mkdir(exist_ok=True)
+        scene = cache / f"{self.track.name}-{self.seed}.json"
+        if not scene.exists():
+            payload = {
+                "meshes": build_scene(self.track, self.seed),
+                "width": self.width,
+                "height": self.height,
+                "hfov_deg": self.hfov_deg,
+                "cam_height": self.cam_height,
+                "pitch_deg": self.pitch_deg,
+            }
+            scene.write_text(json.dumps(payload))
+        else:
+            payload = json.loads(scene.read_text())
+            payload.update(
+                width=self.width,
+                height=self.height,
+                hfov_deg=self.hfov_deg,
+                cam_height=self.cam_height,
+                pitch_deg=self.pitch_deg,
+            )
+            scene = cache / f"{self.track.name}-{self.seed}-{self.width}x{self.height}-{self.cam_height}.json"
+            scene.write_text(json.dumps(payload))
+        port = self.port or _free_port()
+        command = [
+            find_godot(),
+            "--rendering-driver",
+            "opengl3",
+            "--path",
+            str(PROJECT),
+            "-s",
+            "server.gd",
+            "--",
+            str(scene),
+            str(port),
+        ]
+        if not os.environ.get("DISPLAY"):
+            command = ["xvfb-run", "-a", "-s", "-screen 0 640x480x24", *command]
+        self._process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                self._sock = socket.create_connection(("127.0.0.1", port), timeout=60)
+                break
+            except OSError:
+                if time.monotonic() > deadline or self._process.poll() is not None:
+                    raise RuntimeError("Godot render server did not start") from None
+                time.sleep(0.2)
+        self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+    def render(self, x: float, y: float, yaw: float, cars: list[CarPose] | tuple[CarPose, ...] = ()) -> np.ndarray:
+        assert self._sock is not None
+        request = {"cam": [x, y, yaw], "cars": [[c.x, c.y, c.yaw, *c.colour] for c in cars]}
+        self._sock.sendall((json.dumps(request) + "\n").encode())
+        size = self.width * self.height * 3
+        data = bytearray()
+        while len(data) < size:
+            chunk = self._sock.recv(size - len(data))
+            if not chunk:
+                raise RuntimeError("Godot render server closed the connection")
+            data.extend(chunk)
+        return np.frombuffer(bytes(data), np.uint8).reshape(self.height, self.width, 3)
+
+    def close(self) -> None:
+        if self._sock is not None:
+            with contextlib.suppress(OSError):
+                self._sock.sendall(b'{"quit": true}\n')
+            self._sock.close()
+            self._sock = None
+        if self._process is not None:
+            self._process.terminate()
+            self._process = None
+
+    def __del__(self) -> None:
+        self.close()
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])

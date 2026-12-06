@@ -42,6 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--opponent-weights-dir", type=Path)
     parser.add_argument("--no-opponent-noise", action="store_true", help="scripted cars drive perfectly")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--renderer", choices=("numpy", "godot"), default="numpy", help="godot needs Godot 4 (INERTIA_GODOT)"
+    )
     parser.add_argument("--fixed-look", action="store_true", help="default colours instead of a random look")
     parser.add_argument("--video", type=Path, help="write the onboard camera to this .mp4")
     args = parser.parse_args(argv)
@@ -65,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         max_strikes=args.max_strikes,
         keep_retired=args.keep_retired,
         random_look=not args.fixed_look,
+        renderer=args.renderer,
         wear_scale=args.wear_scale if args.wear_scale is not None else 10.0 / args.laps,
         opponent_noise=not args.no_opponent_noise,
     )

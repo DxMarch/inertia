@@ -33,6 +33,7 @@ from simulation.grand_prix.runoff import wheel_track_excesses
 
 from inertia.racesim.camera import CAR_COLOURS, CarPose, Look, RaceCamera
 from inertia.racesim.expert import DIFFICULTIES, Expert, Traffic, with_noise
+from inertia.racesim.godot_camera import GodotCamera
 from inertia.racesim.track import RaceTrack
 from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear, choose_pit_compound
 
@@ -58,6 +59,7 @@ class RaceConfig:
     keep_retired: bool = False  # retired cars stay on track as obstacles (as in the GP1 rerun)
     cutoff_s: float | None = None
     random_look: bool = True
+    renderer: str = "numpy"  # "numpy" (fast approximation) or "godot" (the server's engine)
     wear_scale: float = 1.0  # multiplies wear; >1 shortens a test race's tyre life
     opponent_noise: bool = True
     parallel_drivers: bool = True  # call every policy car's drive() at once, as on a shared race machine
@@ -175,7 +177,11 @@ def run_race(
     track = RaceTrack.load(config.track)
     g, length = track.geometry, track.length_m
     look = Look.sample(rng) if config.random_look else Look()
-    camera = RaceCamera(track, look, seed=config.seed)
+    camera: RaceCamera | GodotCamera = (
+        GodotCamera(track, seed=config.seed)
+        if config.renderer == "godot"
+        else RaceCamera(track, look, seed=config.seed)
+    )
     info = race_info(config, track)
     n = config.opponents + 1
     ego = min(config.grid_slot, n - 1)

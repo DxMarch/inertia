@@ -183,10 +183,17 @@ class Expert:
                 room_right = car.lateral_m + right
                 side = 1.0 if room_left > room_right else -1.0
                 self.pass_side = car.lateral_m + side * 0.42 - self._offset(station)  # step out beside it
-        elif self.pass_side and not any(-1.0 < t.gap_m < 0.8 for t in traffic):
+        elif self.pass_side and not any(-1.0 < t.gap_m < 0.8 and abs(t.lateral_m - lateral) < 0.6 for t in traffic):
             self.pass_side *= 0.9  # rejoin the line once clear
             if abs(self.pass_side) < 0.02:
                 self.pass_side = 0.0
+        # a car alongside: hold at least a car's width of lateral room, never squeeze it
+        alongside = [t for t in traffic if -0.65 < t.gap_m < 0.65 and abs(t.lateral_m - lateral) < 0.45]
+        if alongside:
+            near = min(alongside, key=lambda t: abs(t.lateral_m - lateral))
+            away = 1.0 if lateral >= near.lateral_m else -1.0
+            self.pass_side += away * (0.45 - abs(near.lateral_m - lateral)) * 0.5
+            self.pass_side = min(max(self.pass_side, -right - self._offset(station)), left - self._offset(station))
         behind = [t for t in traffic if -2.5 < t.gap_m < 0 and t.speed > speed]
         turn = self._turn_sign(station, 5.0)
         if self.skill.defend and behind and turn:
