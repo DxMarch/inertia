@@ -171,6 +171,14 @@ class ContactTest(unittest.TestCase):
         _contacts(cars, agents, RaceConfig(), 1.0)
         return cars, agents
 
+    def test_overlap_from_a_wall_reset_is_not_a_contact(self):
+        from inertia.racesim.race import RaceConfig, _contacts
+
+        cars, agents = self._pair(3.0, 3.0)
+        cars[1].last_wall_hit = 1.0
+        _contacts(cars, agents, RaceConfig(), 1.0)
+        self.assertEqual([(c.contact_strikes, c.penalty_s) for c in cars], [(0, 0.0), (0, 0.0)])
+
     def test_touching_cars_are_pushed_apart(self):
         from inertia.racesim.race import _overlap
 
