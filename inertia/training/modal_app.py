@@ -20,6 +20,7 @@ from inertia.training.races import RaceJob, RaceResult, run_registered_race
 from inertia.training.solo import LapJob, LapResult, run_registered_lap
 
 app = modal.App("inertia-model-factory")
+DEFAULT_GPU = "L4"
 dataset_volume = modal.Volume.from_name("inertia-dataset")
 model_volume = modal.Volume.from_name("inertia-model-registry", create_if_missing=True)
 dataset_root = Path("/dataset/gp-dataset")
@@ -36,7 +37,7 @@ image = (
 )
 
 
-@app.function(image=image, volumes=volumes, timeout=3 * 3600, memory=16384, cpu=4)
+@app.function(image=image, volumes=volumes, timeout=12 * 3600, memory=65536, cpu=16, gpu=DEFAULT_GPU)
 def train_remote(
     policy: str,
     plugins: list[str],

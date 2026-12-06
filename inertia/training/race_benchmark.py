@@ -58,7 +58,6 @@ def run_registered_race(
         pit_window=(2, 2),
         opponents=3,
         grid_slot=3,
-        difficulty="medium",
         max_strikes=5,
         renderer="numpy",
         random_look=False,

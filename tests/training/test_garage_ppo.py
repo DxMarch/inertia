@@ -123,7 +123,7 @@ class GaragePPOTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "race.py").write_text("changed")
-            with self.assertRaisesRegex(RuntimeError, "rl-sim-multicar-2026-12-06-v5"):
+            with self.assertRaisesRegex(RuntimeError, "rl-sim-botai-2026-12-06"):
                 verify_simulator(root)
 
     def test_camera_pooling_and_gae(self):
@@ -180,8 +180,8 @@ class GaragePPOTest(unittest.TestCase):
         episode.on_tick(0, [car], np.zeros((1, 3)))
         car.strikes, car.contact_strikes, car.penalty_s = 1, 1, 5
         episode.on_tick(1, [car], np.zeros((1, 3)))
-        self.assertAlmostEqual(episode.rewards[-1], -11.08)
-        car.strikes, car.contact_strikes, car.penalty_s, car.retired = 5, 5, 25, "black_flag"
+        self.assertAlmostEqual(episode.rewards[-1], -17.08)
+        car.strikes, car.contact_strikes, car.penalty_s, car.retired = 5, 1, 25, "black_flag"
         episode.finish({"scores": False})
         self.assertAlmostEqual(episode.rewards[-1], -62.08)
 

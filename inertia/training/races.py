@@ -86,7 +86,6 @@ def run_race(job: RaceJob, spec: PolicySpec, weights: Path) -> RaceResult:
         laps=3,
         opponents=3,
         grid_slot=3,
-        difficulty="medium",
         renderer="numpy",
         pit_window=(2, 2),
         max_strikes=5,

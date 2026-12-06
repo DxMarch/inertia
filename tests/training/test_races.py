@@ -111,7 +111,6 @@ class RaceTest(unittest.TestCase):
                 laps=3,
                 opponents=3,
                 grid_slot=3,
-                difficulty="medium",
                 renderer="numpy",
                 pit_window=(2, 2),
                 max_strikes=5,

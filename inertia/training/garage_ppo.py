@@ -28,7 +28,6 @@ ROLLOUT_TICKS = 1024
 RACE_LAPS = 3
 PIT_WINDOW = (2, 2)
 OPPONENTS = 3
-DIFFICULTY = "medium"
 TRACKS = tuple(sorted(TRAIN_TRACKS)) + ("BrandsHatch", "Budapest", "Monza")
 
 
@@ -94,6 +93,7 @@ class Episode:
     rewards: list[float] = field(default_factory=list)
     travelled: float = 0.0
     strikes: int = 0
+    contact_strikes: int = 0
     penalty_s: float = 0.0
     car: Car | None = None
     finish_distance: float | None = None
@@ -106,6 +106,7 @@ class Episode:
             self.rewards.append(self.reward(car))
         self.car = car
         self.travelled, self.strikes, self.penalty_s = car.travelled, car.strikes, car.penalty_s
+        self.contact_strikes = car.contact_strikes
 
     def reward(self, car: Car) -> float:
         travelled = (
@@ -117,6 +118,7 @@ class Episode:
             - 0.08
             - 0.3 * car.off_track
             - 6 * (car.strikes - self.strikes)
+            - 6 * (car.contact_strikes - self.contact_strikes)
             - (car.penalty_s - self.penalty_s)
         )
 
@@ -256,7 +258,6 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
                 renderer="numpy",
                 cutoff_s=240.0,
                 opponents=OPPONENTS,
-                difficulty=DIFFICULTY,
                 grid_slot=index % (OPPONENTS + 1),
                 max_strikes=5,
                 start_light_count=0,
@@ -289,7 +290,6 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
                 "renderer": "numpy",
                 "look": "dataset-randomized",
                 "opponents": OPPONENTS,
-                "difficulty": DIFFICULTY,
                 "max_strikes": 5,
                 "pit_window": PIT_WINDOW,
                 "device": str(device),
@@ -354,9 +354,9 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
     latest = weights_dir.parent / "latest"
     latest.mkdir()
     tracks = tuple(track for track in EVENT_TRACKS if track.casefold() not in TEST_TRACKS)
-    curriculum = [(2, 1, "easy")] * 3 + [(3, 3, "medium")] * 9
+    curriculum = [(2, 1)] * 3 + [(3, 3)] * 9
     print(f"Residual PPO simulator: {SIM_TAG} {SIM_COMMIT}; device: {device}", flush=True)
-    for laps, opponents, difficulty in curriculum:
+    for laps, opponents in curriculum:
         index = len(races)
         track = tracks[index % len(tracks)]
         config = RaceConfig(
@@ -365,7 +365,6 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             laps=laps,
             pit_window=PIT_WINDOW,
             opponents=opponents,
-            difficulty=difficulty,
             grid_slot=opponents,
             cutoff_s=450,
             start_light_count=0,
@@ -379,7 +378,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             {
                 **result,
                 "seed": config.seed,
-                "difficulty": difficulty,
+                "opponents": opponents,
                 "ticks": len(ep.values),
                 "reward": sum(ep.rewards),
             }

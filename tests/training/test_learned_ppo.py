@@ -24,6 +24,7 @@ class LearnedBaseCLITest(unittest.TestCase):
 
         remote = Mock(return_value=Record())
         modal_app = SimpleNamespace(
+            DEFAULT_GPU="L4",
             app=SimpleNamespace(run=nullcontext),
             train_remote=SimpleNamespace(with_options=lambda **kwargs: SimpleNamespace(remote=remote)),
         )
@@ -57,14 +58,32 @@ class LearnedPPOTest(unittest.TestCase):
         self.assertTrue(action.pit_request)
         self.assertEqual(action.pit_compound, "soft")
 
-    def test_checkpoint_requires_at_least_as_many_scores_and_strictly_fewer_strikes(self):
+    def test_checkpoint_must_be_safer_without_losing_scores(self):
         from inertia.training.learned_ppo import beats_base
 
-        base = (5, 8)
-        self.assertTrue(beats_base((5, 7), base))
-        self.assertTrue(beats_base((6, 7), base))
-        self.assertFalse(beats_base((4, 7), base))
-        self.assertFalse(beats_base((6, 8), base))
+        base = (0, 2, 5, 8, 2000.0)
+        self.assertTrue(beats_base((0, 1, 5, 8, 2100.0), base))
+        self.assertTrue(beats_base((0, 2, 4, 9, 2100.0), base))
+        self.assertTrue(beats_base((0, 2, 5, 8, 1990.0), base))
+        self.assertFalse(beats_base((0, 2, 5, 8, 2000.0), base))
+        self.assertFalse(beats_base((0, 0, 0, 7, 1500.0), base))
+        self.assertFalse(beats_base((1, 0, 0, 9, 1500.0), base))
+        self.assertFalse(beats_base((0, 3, 5, 9, 1500.0), base))
+
+    def test_score_counts_safety_before_pace(self):
+        from inertia.training.learned_ppo import _score
+
+        races = [
+            {
+                "retired": "black_flag",
+                "contact_strikes": 3,
+                "strikes": 1,
+                "scores": False,
+                "adjusted_race_time_s": None,
+            },
+            {"retired": None, "contact_strikes": 0, "strikes": 2, "scores": True, "adjusted_race_time_s": 200.0},
+        ]
+        self.assertEqual(_score(races), (1, 3, 3, 1, 200.0))
 
     def test_validation_pairs_all_training_tracks_with_each_seed(self):
         from inertia.training import learned_ppo
