@@ -16,6 +16,7 @@ from inertia.learned_driver import Driver as LearnedDriver
 from inertia.perception.cv_planner import DEFAULT_PARAMS, PlannerParams
 from inertia.perception.e2e_imitation import Driver as ImitationDriver
 from inertia.perception.learned import CHECKPOINT
+from inertia.racing_line.driver import Driver as RacingLineDriver
 
 
 def race_observation(*, lap: int, wear: float, stop_served: bool, compound: str = "medium") -> Observation:
@@ -69,6 +70,10 @@ class OfficialDriveTest(unittest.TestCase):
             selector.write_text("cv-planner-tuned")
             driver.load(weights)
             self.assertEqual(driver._policy.planner.params, DEFAULT_PARAMS)
+            selector.write_text("racing-line")
+            with patch("inertia.learned_driver.Perception"):
+                driver.load(weights)
+            self.assertIs(type(driver._policy), RacingLineDriver)
 
             for name, policy in (("e2e-imitation", ImitationDriver), ("lap-memory", LapMemoryDriver)):
                 with self.subTest(policy=name), patch.object(policy, "load") as load:
@@ -89,7 +94,14 @@ class OfficialDriveTest(unittest.TestCase):
         def load_imitation(policy, weights_dir):
             policy._infer = lambda frame, state: (0.0, 0.5)
 
-        policies = ("cv-planner-tuned", "cv-planner-untuned", "learned-perception", "lap-memory", "e2e-imitation")
+        policies = (
+            "cv-planner-tuned",
+            "cv-planner-untuned",
+            "learned-perception",
+            "lap-memory",
+            "e2e-imitation",
+            "racing-line",
+        )
         dry_compounds = {"soft", "medium", "hard"}
         with (
             tempfile.TemporaryDirectory() as root,

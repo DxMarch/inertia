@@ -12,6 +12,7 @@ from inertia.learned_driver import Driver as LearnedDriver
 from inertia.perception.cv_planner import PlannerParams
 from inertia.perception.e2e_imitation import Driver as ImitationDriver
 from inertia.perception.learned import CHECKPOINT
+from inertia.racing_line.driver import Driver as RacingLineDriver
 
 
 class Drive:
@@ -44,6 +45,8 @@ class Drive:
             policy = ResidualDriver()
         elif name == "lap-memory":
             policy = LapMemoryDriver()
+        elif name == "racing-line":
+            policy = RacingLineDriver()
         elif name == "e2e-imitation":
             policy = ImitationDriver()
         else:
