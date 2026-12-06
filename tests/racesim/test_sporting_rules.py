@@ -29,6 +29,16 @@ class SportingRulesTest(unittest.TestCase):
         with patch("inertia.racesim.race.wheel_track_excesses", return_value=(float(outside), -1.0)):
             _advance(car, np.asarray(pose), agent, self.track, config, now)
 
+    def test_stop_is_only_credited_inside_the_pit_window(self):
+        car = Car(0, (0, 0, 0), "medium")
+        config = RaceConfig(laps=10, pit_window=(2, 2))
+        length = self.track.length_m
+        for i in range(1, 128 * 3):
+            car.pit_requested = car.travelled > length  # past the entry for a lap-2 stop
+            self.move(car, length * (i % 128) / 128 + 0.01, False, float(i), config)
+            self.assertIsNone(car.pit_until)
+        self.assertGreater(car.travelled, 2 * length)
+
     def test_off_track_invalidates_current_lap_but_not_next_clean_lap(self):
         car = Car(0, (0, 0, 0), "medium", qualifying=_QualifyingLaps())
         config = RaceConfig(max_strikes=1)
