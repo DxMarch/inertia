@@ -4,7 +4,7 @@
 # project with `-- --port N`. Every message either way is a JSON header and a
 # binary payload, each prefixed by its byte length (u32, little endian).
 #
-#   setup   builds the scene: sky, sun, track surfaces, barriers, scenery, cars
+#   setup   builds the scene: sky, sun, track surfaces, cars
 #   render  places the camera and cars, renders one frame per view, returns RGB
 #   quit    exits
 #
@@ -155,8 +155,6 @@ func _setup(header: Dictionary, payload: PackedByteArray) -> void:
 	var offset := 0
 	for surface in header["surfaces"]:
 		offset = _add_surface(surface, payload, offset)
-	for props in header.get("props", []):
-		offset = _add_props(props, payload, offset)
 	var model: Dictionary = header.get("car_model", {})
 	for index in header.get("cars", []).size():
 		var car := _build_car(model, _colour(header["cars"][index]))
@@ -252,94 +250,11 @@ func _add_surface(spec: Dictionary, payload: PackedByteArray, offset: int) -> in
 	return offset
 
 
-# Instanced scenery: one MultiMesh per kind, instances given as x, y, yaw, scale.
-func _add_props(spec: Dictionary, payload: PackedByteArray, offset: int) -> int:
-	var count := int(spec["instances"])
-	var values := payload.slice(offset, offset + count * 16).to_float32_array()
-	offset += count * 16
-	for part in _prop_parts(spec):
-		var multimesh := MultiMesh.new()
-		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = part[0]
-		multimesh.instance_count = count
-		for i in count:
-			var scale := values[4 * i + 3]
-			var basis := Basis(Vector3.UP, values[4 * i + 2]).scaled(Vector3(scale, scale, scale))
-			var origin := Vector3(values[4 * i], 0.0, -values[4 * i + 1])
-			multimesh.set_instance_transform(i, Transform3D(basis, origin + basis * part[1]))
-		var instance := MultiMeshInstance3D.new()
-		instance.multimesh = multimesh
-		instance.material_override = _shaded(part[2])
-		track_root.add_child(instance)
-	return offset
-
-
 func _shaded(colour: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = colour
 	material.roughness = 0.9
 	return material
-
-
-# Each part is [mesh, offset in the prop's frame (facing +X), colour].
-func _prop_parts(spec: Dictionary) -> Array:
-	var kind: String = spec["kind"]
-	var a := _colour(spec.get("colour", [60, 110, 50]))
-	var b := _colour(spec.get("colour_b", [90, 70, 50]))
-	match kind:
-		"tree":
-			var crown := SphereMesh.new()
-			crown.radius = 0.35
-			crown.height = 0.8
-			crown.radial_segments = 8
-			crown.rings = 4
-			var trunk := CylinderMesh.new()
-			trunk.top_radius = 0.05
-			trunk.bottom_radius = 0.06
-			trunk.height = 0.3
-			trunk.radial_segments = 6
-			return [[crown, Vector3(0, 0.6, 0), a], [trunk, Vector3(0, 0.15, 0), b]]
-		"pine":
-			var cone := CylinderMesh.new()
-			cone.top_radius = 0.0
-			cone.bottom_radius = 0.28
-			cone.height = 0.9
-			cone.radial_segments = 8
-			var stem := CylinderMesh.new()
-			stem.top_radius = 0.04
-			stem.bottom_radius = 0.05
-			stem.height = 0.2
-			stem.radial_segments = 6
-			return [[cone, Vector3(0, 0.65, 0), a], [stem, Vector3(0, 0.1, 0), b]]
-		"stand":
-			# A grandstand facing -Z (towards the track when yaw points along it).
-			var seats := PrismMesh.new()
-			seats.left_to_right = 0.0
-			seats.size = Vector3(1.6, 0.45, 0.6)
-			var roof := BoxMesh.new()
-			roof.size = Vector3(1.7, 0.03, 0.7)
-			return [[seats, Vector3(0, 0.225, 0), a], [roof, Vector3(0, 0.62, 0.05), b]]
-		"garage":
-			# A pit garage along the lane: a block with a dark open door on each long side.
-			var block := BoxMesh.new()
-			block.size = Vector3(1.05, 0.42, 0.8)
-			var door := BoxMesh.new()
-			door.size = Vector3(0.85, 0.3, 0.81)
-			return [[block, Vector3(0, 0.21, 0), a], [door, Vector3(0, 0.15, 0), b]]
-		"fence":
-			var mesh := BoxMesh.new()
-			mesh.size = Vector3(1.0, 0.3, 0.01)
-			return [[mesh, Vector3(0, 0.15, 0), a]]
-		"post":
-			var post := BoxMesh.new()
-			post.size = Vector3(0.02, 0.3, 0.02)
-			return [[post, Vector3(0, 0.15, 0), a]]
-		"board":
-			var board := BoxMesh.new()
-			board.size = Vector3(0.8, 0.12, 0.02)
-			return [[board, Vector3(0, 0.1, 0), a]]
-	push_error("unknown prop kind %s" % kind)
-	return []
 
 
 # --- cars --------------------------------------------------------------------

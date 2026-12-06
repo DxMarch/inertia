@@ -1,4 +1,4 @@
-"""Scene description for the Godot camera: track meshes, scenery and the episode's look.
+"""Scene description for the Godot camera: track meshes and the episode's look.
 
 Everything here is NumPy, so it can be tested without Godot. Map coordinates
 (x, y) become Godot's (x, height, -y). Surfaces are triangle lists with a UV
@@ -10,13 +10,12 @@ Two styles:
   lines, a narrow dark verge and flat ground; no kerbs, runoff or scenery. The
   time-trial camera there only receives the centreline and widths
   (`open_camera(centerline_widths, config)`).
-- `race` adds what the race server shows: runoff surfaces and red-and-white
-  kerbs from the circuit's runoff map, barriers, catch fences, grandstands and
-  trees.
+- `race` adds what matters on the race server's road: runoff surfaces and
+  kerbs from the circuit's runoff map, and the start line. No barriers or
+  scenery: the driver only needs the road.
 """
 
 import colorsys
-import math
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -34,13 +33,6 @@ SURFACE_COLOURS: dict[str, RGB] = {
 }
 KERBS = ("flat", "sawtooth", "sausage")
 KERB_STRIPE_M = 0.08  # about 0.5 m real at WIDTH_SCALE
-BARRIERS: dict[str, tuple[float, RGB, RGB]] = {  # height (m), colour, stripe colour
-    "armco": (0.12, (170, 172, 176), (130, 132, 136)),
-    "concrete": (0.16, (196, 196, 190), (196, 196, 190)),
-    "tyres": (0.12, (30, 30, 32), (200, 200, 200)),
-    "tecpro": (0.14, (40, 80, 170), (200, 40, 40)),
-    "safer": (0.16, (215, 215, 215), (215, 215, 215)),
-}
 
 
 @dataclass(frozen=True)
@@ -121,31 +113,13 @@ class Surface:
 
 
 @dataclass
-class Props:
-    kind: str
-    instances: np.ndarray  # (n, 4) float32: x, y (map), yaw, scale
-    colour: RGB
-    colour_b: RGB = (90, 70, 50)
-
-    def header(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind,
-            "instances": len(self.instances),
-            "colour": list(self.colour),
-            "colour_b": list(self.colour_b),
-        }
-
-
-@dataclass
 class Scene:
     surfaces: list[Surface] = field(default_factory=list)
-    props: list[Props] = field(default_factory=list)
 
     def payload(self) -> bytes:
         parts = []
         for surface in self.surfaces:
             parts += [surface.positions.astype("<f4").tobytes(), surface.uv.astype("<f4").tobytes()]
-        parts += [props.instances.astype("<f4").tobytes() for props in self.props]
         return b"".join(parts)
 
 
@@ -221,39 +195,6 @@ def strip(
     return _to_godot(quads, height).astype(np.float32), uv.astype(np.float32)
 
 
-def wall(
-    points: np.ndarray,
-    normal: np.ndarray,
-    offset: np.ndarray,
-    height: float,
-    mask: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Vertical quads at per-segment lateral `offset` (n, 2) on segments where `mask`."""
-    n = len(points)
-    j = (np.arange(n) + 1) % n
-    s = stations(points)
-    idx = np.nonzero(mask)[0]
-    jdx = j[idx]
-    a = points[idx] + normal[idx] * offset[idx, 0, None]
-    b = points[jdx] + normal[jdx] * offset[idx, 1, None]
-    low_a, high_a, low_b, high_b = _to_godot(a, 0.0), _to_godot(a, height), _to_godot(b, 0.0), _to_godot(b, height)
-    quads = np.stack((low_a, high_a, high_b, low_a, high_b, low_b), axis=1).reshape(-1, 3)
-    u0, u1 = s[idx], s[idx + 1]
-    zero, top = np.zeros_like(u0), np.full_like(u0, height)
-    uv = np.stack(
-        (
-            np.stack((u0, zero), 1),
-            np.stack((u0, top), 1),
-            np.stack((u1, top), 1),
-            np.stack((u0, zero), 1),
-            np.stack((u1, top), 1),
-            np.stack((u1, zero), 1),
-        ),
-        axis=1,
-    ).reshape(-1, 2)
-    return quads.astype(np.float32), uv.astype(np.float32)
-
-
 # Heights keep coplanar layers apart; everything else is flat at 0.
 GROUND_Y, RUNOFF_Y, ROAD_Y = -0.004, 0.0, 0.002
 
@@ -263,11 +204,10 @@ def build(
     look: Look,
     style: str = "race",
     runoff: RunoffMap | None = None,
-    scenery_seed: int = 0,
     pit_lane: Any = None,
 ) -> Scene:
-    """Meshes and props for a circuit. `race` style needs the circuit's `RunoffMap`;
-    `pit_lane` (an `inertia.sim.pit.PitLane`) adds the lane, pit wall and garages."""
+    """Meshes for a circuit. `race` style needs the circuit's `RunoffMap`;
+    `pit_lane` (an `inertia.sim.pit.PitLane`) adds the lane."""
     if style not in STYLES:
         raise ValueError(f"style must be one of {', '.join(STYLES)}")
     if style == "race" and runoff is None:
@@ -320,13 +260,6 @@ def build(
             "start", _to_godot(quad, ROAD_Y + 0.0005).astype(np.float32), np.zeros((6, 2), np.float32), (240, 240, 240)
         )
     )
-    props = scenery(points, normal, right, left, runoff, np.random.default_rng([scenery_seed, 0x5CE7E]))
-    if pit_lane is not None:
-        props = [
-            _away_from(p, pit_lane.points, pit_lane.width_m / 2 + (0.15 if p.kind == "fence" else 1.2)) for p in props
-        ]
-        props.append(_garages(pit_lane))
-    scene.props.extend(p for p in props if len(p.instances))
     return scene
 
 
@@ -340,7 +273,7 @@ def _open_strip(a: np.ndarray, b: np.ndarray, height: float) -> tuple[np.ndarray
 
 
 def _add_pit(scene: Scene, lane: Any, look: Look) -> None:
-    """Lane tarmac with white edge lines, and a pit wall where the lane runs beside the track."""
+    """Lane tarmac with white edge lines."""
     left, right = lane.edges()
     tangent = np.gradient(lane.points, axis=0)
     normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
@@ -353,41 +286,6 @@ def _add_pit(scene: Scene, lane: Any, look: Look) -> None:
     )
     lines = [_open_strip(left, left - normal * line, ROAD_Y), _open_strip(right + normal * line, right, ROAD_Y)]
     scene.surfaces.append(Surface("pit-line", *_join(lines), (235, 235, 235)))
-    # The wall stands between the track and the lane, on the lane's track side.
-    side = float(np.sign(np.median(lane.lateral)))
-    full = np.abs(lane.lateral) >= np.abs(lane.lateral).max() - 0.02
-    track_side = left if side < 0 else right
-    outward = normal if side < 0 else -normal
-    wall = track_side + outward * 0.15
-    ends = np.nonzero(full)[0]
-    wall = wall[ends[0] : ends[-1] + 1]
-    bottom, top = _to_godot(wall, 0.0), _to_godot(wall, 0.12)
-    quads = np.stack((bottom[:-1], top[:-1], top[1:], bottom[:-1], top[1:], bottom[1:]), axis=1).reshape(-1, 3)
-    uv = np.zeros((len(quads), 2), np.float32)
-    scene.surfaces.append(Surface("pit-wall", quads.astype(np.float32), uv, (205, 205, 200)))
-
-
-def _away_from(props: "Props", points: np.ndarray, distance: float) -> "Props":
-    if not len(props.instances):
-        return props
-    d = np.linalg.norm(props.instances[:, None, :2] - points[None, :, :], axis=2).min(axis=1)
-    return Props(props.kind, props.instances[d > distance], props.colour, props.colour_b)
-
-
-def _garages(lane: Any) -> "Props":
-    """A row of garages beside the lane's straight part, facing it."""
-    left, right = lane.edges()
-    side = float(np.sign(np.median(lane.lateral)))
-    outer = right if side < 0 else left
-    tangent = np.gradient(lane.points, axis=0)
-    normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
-    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    full = np.nonzero(np.abs(lane.lateral) >= np.abs(lane.lateral).max() - 0.02)[0]
-    index = full[:: max(1, int(round(1.1 / 0.1)))]
-    xy = outer[index] + (normal[index] * side * 0.65)
-    yaw = np.arctan2(tangent[index, 1], tangent[index, 0])
-    instances = np.column_stack((xy, yaw, np.full(len(xy), 1.0))).astype(np.float32)
-    return Props("garage", instances, (225, 225, 228), (40, 42, 48))
 
 
 def _ground_noise(look: Look) -> dict[str, Any]:
@@ -413,15 +311,13 @@ def _add_runoff(
     look: Look,
     noise: dict[str, Any],
 ) -> None:
-    """Runoff bands (kerbs, asphalt, gravel, grass…) and the barrier behind them, per side."""
+    """Runoff bands (kerbs, asphalt, gravel, grass…) per side."""
     n = len(points)
     j = (np.arange(n) + 1) % n
     by_surface: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
-    by_barrier: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
     for side, (edge, sign) in enumerate(((right, -1.0), (left, 1.0))):
         profiles = runoff.edges[:, side]
         start = np.stack((edge, edge[j]), 1)  # band starts at each segment's two ends
-        reach = start.copy()
         for index in np.unique(profiles):
             profile = runoff.profiles[index]
             mask = profiles == index
@@ -431,10 +327,6 @@ def _add_runoff(
                 quad = strip(points, normal, sign * offset, sign * outer, RUNOFF_Y, mask=mask)
                 by_surface.setdefault(surface, []).append(quad)
                 offset = outer
-            reach[mask] = offset[mask]
-            by_barrier.setdefault(profile.barrier, []).append(
-                wall(points, normal, sign * reach, BARRIERS[profile.barrier][0], mask)
-            )
 
     for surface, parts in by_surface.items():
         if surface == "grass":
@@ -447,78 +339,3 @@ def _add_runoff(
             scene.surfaces.append(
                 Surface(surface, *_join(parts), colour, noise={**noise, "strength": look.tarmac_noise})
             )
-    for barrier, parts in by_barrier.items():
-        _, colour, stripe = BARRIERS[barrier]
-        scene.surfaces.append(
-            Surface(f"barrier-{barrier}", *_join(parts), colour, stripe, 0.12 if stripe != colour else 0.0)
-        )
-
-
-def _clear_of_track(candidates: np.ndarray, points: np.ndarray, clearance: np.ndarray) -> np.ndarray:
-    """Whether each candidate is further than `clearance` (per centreline point) from every centreline point."""
-    keep = np.ones(len(candidates), dtype=bool)
-    for start in range(0, len(candidates), 256):
-        chunk = candidates[start : start + 256]
-        distance = np.linalg.norm(chunk[:, None, :] - points[None, :, :], axis=2)
-        keep[start : start + 256] = np.all(distance > clearance[None, :], axis=1)
-    return keep
-
-
-def scenery(
-    points: np.ndarray,
-    normal: np.ndarray,
-    right: np.ndarray,
-    left: np.ndarray,
-    runoff: RunoffMap,
-    rng: np.random.Generator,
-) -> list[Props]:
-    """Catch fences behind the barriers, grandstands on straights, and trees further out."""
-    s = stations(points)
-    length = s[-1]
-    reach = np.stack((right, left), 1) + runoff.reach  # barrier offset per point and side
-    clearance = np.max(reach, axis=1) + 0.25
-    heading = np.arctan2(*(np.roll(points, -1, axis=0) - points).T[::-1])
-    curvature = np.abs(np.angle(np.exp(1j * (np.roll(heading, -1) - heading)))) / np.maximum(np.diff(s), 1e-6)
-    props: list[Props] = []
-
-    def place(step_m: float, beyond: float, jitter: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        along = np.arange(rng.uniform(0, step_m), length, step_m)
-        index = np.minimum(np.searchsorted(s, along, side="right") - 1, len(points) - 1)
-        side = rng.integers(0, 2, len(along))
-        sign = np.where(side == 1, 1.0, -1.0)
-        offset = reach[index, side] + beyond + rng.uniform(0, jitter, len(along))
-        xy = points[index] + normal[index] * (sign * offset)[:, None]
-        return xy, index, sign
-
-    # Catch fences: panels along both barriers, broken where the track comes close.
-    fence_along = np.arange(0, length, 0.3)
-    index = np.minimum(np.searchsorted(s, fence_along, side="right") - 1, len(points) - 1)
-    for side_sign, side in ((-1.0, 0), (1.0, 1)):
-        xy = points[index] + normal[index] * (side_sign * (reach[index, side] + 0.05))[:, None]
-        keep = _clear_of_track(xy, points, clearance - 0.2) & (rng.random(len(xy)) < 0.8)
-        yaw = heading[index]
-        instances = np.column_stack((xy, yaw, np.full(len(xy), 0.3)))[keep]
-        props.append(Props("fence", instances.astype(np.float32), (70, 74, 72)))
-
-    # Grandstands face the track on straights.
-    xy, index, sign = place(9.0, 0.6, 0.6)
-    keep = (curvature[index] < 0.05) & _clear_of_track(xy, points, clearance + 0.4) & (rng.random(len(xy)) < 0.5)
-    yaw = heading[index] + np.where(sign > 0, 0.0, math.pi)
-    colours = [(150, 40, 40), (40, 70, 150), (200, 200, 200), (60, 120, 60)]
-    colour = colours[int(rng.integers(0, len(colours)))]
-    props.append(
-        Props(
-            "stand",
-            np.column_stack((xy, yaw, rng.uniform(1.2, 2.0, len(xy))))[keep].astype(np.float32),
-            colour,
-            (210, 210, 210),
-        )
-    )
-
-    # Trees: clusters further out.
-    for kind, crown in (("tree", (60, 105, 50)), ("pine", (45, 85, 45))):
-        xy, index, sign = place(1.2, 1.0, 12.0)
-        keep = _clear_of_track(xy, points, clearance + 0.5) & (rng.random(len(xy)) < 0.6)
-        instances = np.column_stack((xy, rng.uniform(0, math.tau, len(xy)), rng.uniform(1.5, 3.0, len(xy))))
-        props.append(Props(kind, instances[keep].astype(np.float32), crown, (90, 70, 50)))
-    return [p for p in props if len(p.instances)]

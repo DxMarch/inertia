@@ -79,7 +79,7 @@ class GodotCamera:
         self.spec = spec
         self.look = look if look is not None else scene.look_from_seed(camera_seed)
         self.colors = list(colors)
-        built = scene.build(centerline, self.look, style, runoff, scenery_seed=camera_seed, pit_lane=pit_lane)
+        built = scene.build(centerline, self.look, style, runoff, pit_lane=pit_lane)
         self._process: subprocess.Popen[bytes] | None = None
         self._socket: socket.socket | None = None
         self._start(Path(godot) if godot else binary.find(), timeout_s)
@@ -102,7 +102,6 @@ class GodotCamera:
                 "sun_azimuth_deg": self.look.sun_azimuth_deg,
             },
             "surfaces": [s.header() for s in built.surfaces],
-            "props": [p.header() for p in built.props],
             "cars": [list(c) for c in self.colors],
             "car_model": {
                 "length_m": car_model.length_m,
@@ -252,7 +251,7 @@ class GodotRaceCamera:
 
     `track` is the circuit's centreline array (N×4) or anything with `xs`, `ys`,
     `w_right`, `w_left` (`TrackGeometry`); `runoff` adds runoff surfaces and
-    scenery. `render(snapshot, idx)` draws car `idx`'s view with every other car;
+    kerbs. `render(snapshot, idx)` draws car `idx`'s view with every other car;
     `snapshot` has `x`, `y` and `yaw` arrays.
     """
 

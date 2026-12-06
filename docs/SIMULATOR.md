@@ -83,8 +83,8 @@ The race server renders the onboard view with Godot 4.6.3-stable under `xvfb-run
   about 35 ms, so a lap takes under a minute.
 - `scene.py` builds the meshes: road, painted lines and verge from the centreline
   and per-point widths; in the `race` style also runoff bands with red-and-white
-  kerbs from the circuit's runoff map, barriers by type, catch fences,
-  grandstands and trees. Each episode's look (colours, sun, noise seed) comes
+  kerbs from the circuit's runoff map, and the start line. No barriers or
+  scenery: the driver only needs the road. Each episode's look (colours, sun, noise seed) comes
   from the camera seed.
 - `camera.py` mirrors the private API: `open_camera(centerline_widths, config)`
   with `render(x, y, yaw)`, and `GodotRaceCamera(track, config, colors,
@@ -96,8 +96,8 @@ Godot tests skip when Godot or `xvfb-run` is missing; CI installs both.
 
 **Styles.** `dataset` matches the garage dataset's Godot frames: the private
 time-trial camera only receives the centreline and widths, and its frames show
-no kerbs, runoff or scenery. `race` adds what the race-1 server shows (kerbs in
-corners, trees, stands, fences). Which of the two the time-trial camera now
+no kerbs, runoff or scenery. `race` adds the road features the race-1 server shows
+(kerbs in corners, runoff) but leaves out its scenery (trees, stands, fences). Which of the two the time-trial camera now
 uses is unknown.
 
 **Calibration.** The dataset's perturbed samples (episodes −1 to −3 of every

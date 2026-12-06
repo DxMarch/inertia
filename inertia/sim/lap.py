@@ -33,7 +33,7 @@ class LapConfig:
     track: str = "spielberg"  # bundled name or random:<seed>
     palette: str = "local"  # see render.PALETTES, or random; CPU camera only
     camera: str = "godot"  # godot (the race server's, inertia.sim.godot) or cpu (fast fallback, render.py)
-    style: str = "race"  # Godot only: race (kerbs, runoff, scenery) or dataset (the garage dataset's look)
+    style: str = "race"  # Godot only: race (kerbs, runoff) or dataset (the garage dataset's look)
     width: int = 160
     height: int = 120
     seed: int = 0
