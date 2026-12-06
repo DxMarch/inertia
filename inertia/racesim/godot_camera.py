@@ -23,8 +23,8 @@ from pathlib import Path
 import numpy as np
 
 from inertia.racesim.camera import CAR_LIVERIES, KERB_RED, KERB_STRIPE_M, KERB_WHITE, SURFACE_COLOURS, CarPose
+from inertia.racesim.pit import lane_blend, pit_lane
 from inertia.racesim.track import RaceTrack
-from inertia.racesim.venue import RAMP_M, pit_lane
 
 PROJECT = Path(__file__).with_name("godot")
 # Scene colours are as the camera shows them on sunlit flat ground (GP1 replay samples),
@@ -52,13 +52,14 @@ CHASE_FOLLOW = 0.15  # per-frame share of the heading change the camera catches 
 
 
 def find_godot() -> str:
-    for candidate in (os.environ.get("INERTIA_GODOT"), shutil.which("godot"), shutil.which("godot4")):
+    env = (os.environ.get("INERTIA_GODOT"), os.environ.get("GODOT_BIN"))  # GODOT_BIN: the private sim's name
+    for candidate in (*env, shutil.which("godot"), shutil.which("godot4")):
         if candidate:
             return candidate
     local = sorted(Path.home().glob("godot/Godot_v4*_linux.x86_64"))
     if local:
         return str(local[-1])
-    raise FileNotFoundError("Godot 4 not found: set INERTIA_GODOT or put `godot` on PATH")
+    raise FileNotFoundError("Godot 4 not found: set GODOT_BIN (or INERTIA_GODOT) or put `godot` on PATH")
 
 
 _ALBEDO_LEVELS = (0.0, 24.0, 48.0, 80.0, 120.0, 170.0, 230.0)
@@ -169,7 +170,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     for k in range(int(lane.length_m / step)):
         s0, s1 = lane.entry_s + k * step, lane.entry_s + (k + 1) * step
         progress = (k + 0.5) * step
-        blend = max(0.0, min(1.0, progress / RAMP_M, (lane.length_m - progress) / RAMP_M))
+        blend = lane_blend(lane, progress)
         road = float(g.width_at(s0 % g.length_m)[edge])
         outer = abs(lane.lateral_m) * blend + road * (1 - blend) + 0.3
         surface.quad(

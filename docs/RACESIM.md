@@ -41,7 +41,6 @@ uv run python -m inertia.racesim.circuits add path/to/Monza.csv
 
 It scales the survey like the organizers' own map build (positions × 0.08, widths × 0.155) and
 writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, armco) to edit.
-Without a venue entry, the pit lane runs 40 m along the right, starting 10 m past the line (an assumption).
 
 | | Solo lap (`gp-sim lap`) | `inertia.racesim` |
 | --- | --- | --- |
@@ -64,7 +63,7 @@ docs/IDEAS.md). No buildings, grandstands or barrier walls are drawn.
   are drawn on procedural open-wheel cars (for chase views of our car), scaled to the race's 0.58 m × 0.31 m car footprint.
   The four GP1 replay liveries are deep teal/lime (01, car 20), red/white (02, car 33),
   orange/copper (03, car 47) and blue/gold (04, car 19). This renderer needs a
-  Godot 4 binary (`INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`; the organizers
+  Godot 4 binary (`GODOT_BIN` as the private simulator reads it, `INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`; the organizers
   pin 4.6.3-stable) and runs on CPU
   through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
   starts under `xvfb-run`.
@@ -123,12 +122,22 @@ against practice telemetry:
   The factor and the short-race rate are fitted to the dataset's `race_traffic_tyrewear`
   shards (R² 0.85, compound ratio soft/medium 1.55); the long-race rate is not checked.
   `--wear-scale` (default 1) multiplies it.
-- Inside the pit window, a pending request takes the car into the pit lane at its entry
-  (one or two stops). The lane runs along the pit building from the portal's venue data
-  (`inertia/racesim/data/venues.json`, from the portal's circuit sources) with 6 m entry and
-  exit ramps, on the building's side of the start straight. The car drives it at 2 m/s,
-  stops 2.5 s in the box halfway along, and rejoins on the requested compound: about 15 s
-  lost at Spielberg. The real pit-lane speed, dwell and geometry are unknown.
-  `pit_status` is `none`, `requested` or `in_pit`; the real values are unknown.
+- Pit stops copy a real stop in the server's GP1 practice telemetry at Silverstone
+  (`inertia/racesim/pit.py`). A request stays pending, with `pit_status` still `not_required`,
+  until the car passes the approach station inside the pit window (Silverstone 84 m, measured;
+  Spielberg 120 m, Spa 134 m and Zandvoort 82 m, where the dataset's limiter starts; else 30% of
+  the lap). Then:
+
+  | `pit_status` | Who drives | Distance | Time |
+  |---|---|---|---|
+  | `approach` | Driver steers, speed capped at 2.17 m/s | 28 m | about 13 s |
+  | `entering` | Server, into the lane 2.77 m off the centreline | 15.9 m | 4.4 s |
+  | `serving` | Stopped; fresh tyres at the end | – | 2.0 s |
+  | `exiting` | Server, along the lane | 8.8 m | 2.65 s |
+  | `merging` | Server, back to the centreline | 11.2 m | 2.8 s |
+  | `complete` | Driver again, leaving at 4.5 m/s | | |
+
+  The policy keeps getting observations throughout, and from `entering` to `merging` its
+  actions are ignored. The lane is on the right, as at Silverstone, and is drawn in lilac.
 - A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
   model is unknown.
