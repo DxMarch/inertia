@@ -60,8 +60,58 @@ uv run modal volume put inertia-dataset data/gp-dataset /gp-dataset
 uv run modal volume ls inertia-dataset /gp-dataset
 ```
 
-Jobs mount the volume and read `/gp-dataset/manifest.json` and `/gp-dataset/shards/`.
-How to launch a training job will be documented with the Modal app itself.
+Jobs mount the volume and read `gp-dataset/manifest.json` and `gp-dataset/shards/`
+inside it.
+
+## Model factory
+
+Use `uv run python -m inertia.training` with `train POLICY`, `list`,
+`fetch POLICY VERSION DESTINATION`, or `benchmark [--format csv]`. By default
+the dataset is `data/gp-dataset` and artifacts are stored under `data/models`;
+override with `--dataset` and `--registry` before the subcommand. `train` prints
+the version, seed, manifest SHA-256 and held-out metrics. `fetch` copies a model
+to a new directory; its `weights/` is what the race driver loads.
+
+For remote training or ranking, use the same commands with `--backend modal`:
+
+```sh
+uv run python -m inertia.training --backend modal train mean
+uv run python -m inertia.training --backend modal list
+uv run python -m inertia.training --backend modal benchmark --format csv
+```
+
+The `inertia-model-factory` app uses the existing `inertia-dataset` Volume and
+creates the private `inertia-model-registry` Volume for versioned artifacts.
+The trainer defaults to CPU; add `--gpu A10G` after the policy for a GPU job.
+
+### Register a policy
+
+Put a training-only adapter under `inertia/training/`. Export a list or tuple
+of `PolicySpec(name, driver, train)` as `POLICIES` and pass the module name via
+`--plugin inertia.training.my_adapter` before `train` or `benchmark` (repeat for
+multiple modules). For Modal, keep plug-in code under `inertia/` so it ships
+with the job.
+
+```python
+from inertia.my_policy import Driver
+from inertia.training.policies import PolicySpec
+
+
+def train(shards, weights_dir, *, seed):
+    # Fit on shards and write the files that Driver.load(weights_dir) will read.
+    ...
+
+
+POLICIES = (PolicySpec("my-policy", Driver, train),)
+```
+
+The trainer receives only the training circuit shards. Each `Shard` has
+`track`, `segment`, and `renderer` fields and a `load()` method returning its
+arrays. Training can filter shards, use `shard.path` to load selected arrays,
+or use `dataset.pool_frame` for 160×120 input. The inference `Driver` is a
+no-argument constructor with `load(weights_dir)` and `drive(observation)`, as
+in the [runner contract](DRIVER.md). Keep its code outside `inertia/training/`
+and keep the training adapter out of race-time imports.
 
 ## Evaluation
 
@@ -70,3 +120,14 @@ Evaluate offline on Zandvoort, then drive local laps with the public simulator
 (Godot frames averaged down 2×), but the local renderer draws the track
 differently, so a model trained only on Godot frames may behave differently there
 (see [DATA.md](DATA.md#cameras)).
+
+The leaderboard replays the same full held-out split for every registered
+artifact, with a fresh driver per recorded episode. Untrained policies are
+reported separately. It reports frame-weighted steering and target-speed
+MAE/RMSE in physical units, ranking by the mean of steering MAE / 0.8 rad and
+speed MAE / 8 m/s (lower is better). Drivers receive recorded camera/speed and
+available tyre wear; neither opponent radar nor race situation is reconstructed.
+Teacher agreement does not measure lap time, stability or pit strategy. The
+`benchmark.Evaluator` interface accepts a factory for loaded drivers, so a race
+simulator can supply a separate closed-loop evaluation without changing the
+registry or plug-ins.

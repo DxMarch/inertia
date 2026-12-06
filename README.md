@@ -85,3 +85,18 @@ the competition:
 The full simulator stays private because it holds the hidden tracks. Never add a folder named
 `simulation/` at the repo root: it would shadow the real package on the
 official servers.
+
+## Model factory and policy leaderboard
+
+Train the two reference policies on the garage dataset and compare them on
+held-out Zandvoort:
+
+```sh
+uv run python -m inertia.training train mean
+uv run python -m inertia.training train speed-linear
+uv run python -m inertia.training benchmark
+```
+
+Add `--backend modal` before a subcommand to use the private Modal dataset and
+model volumes. See [Training](docs/TRAINING.md#model-factory) for the plug-in
+interface, model downloads and what the leaderboard measures.

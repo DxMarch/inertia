@@ -1,0 +1,88 @@
+"""Remote execution of the factory against the private workspace volumes."""
+
+import json
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+
+import modal
+from modal.types import FileEntryType
+
+from inertia.training.benchmark import ReplayEvaluator, Result, rank_models
+from inertia.training.dataset import Dataset
+from inertia.training.factory import train_model
+from inertia.training.model_registry import ModelRecord, ModelRegistry, path_component
+from inertia.training.policies import registry
+
+app = modal.App("inertia-model-factory")
+dataset_volume = modal.Volume.from_name("inertia-dataset")
+model_volume = modal.Volume.from_name("inertia-model-registry", create_if_missing=True)
+dataset_root = Path("/dataset/gp-dataset")
+model_root = Path("/registry")
+volumes: dict[str | PurePosixPath, modal.Volume | modal.CloudBucketMount] = {
+    "/dataset": dataset_volume,
+    str(model_root): model_volume,
+}
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git")
+    .uv_sync(str(Path(__file__).resolve().parents[2]), groups=["dev", "train"])
+    .add_local_python_source("inertia")
+)
+
+
+@app.function(image=image, volumes=volumes, timeout=3 * 3600, memory=16384, cpu=4)
+def train_remote(policy: str, plugins: list[str], seed: int) -> ModelRecord:
+    dataset_volume.reload()
+    model_volume.reload()
+    record = train_model(registry(plugins)[policy], Dataset.open(dataset_root), ModelRegistry(model_root), seed)
+    model_volume.commit()
+    return record
+
+
+@app.function(image=image, volumes=volumes, timeout=3600, memory=16384, cpu=4)
+def benchmark_remote(plugins: list[str]) -> tuple[list[Result], list[str]]:
+    dataset_volume.reload()
+    model_volume.reload()
+    return rank_models(registry(plugins), ModelRegistry(model_root), ReplayEvaluator(Dataset.open(dataset_root).test))
+
+
+def list_remote() -> list[ModelRecord]:
+    records = []
+    for entry in model_volume.iterdir("/", recursive=True):
+        path = Path(entry.path.lstrip("/"))
+        if (
+            entry.type == FileEntryType.FILE
+            and len(path.parts) == 3
+            and path.name == "metadata.json"
+            and not any(part.startswith(".") for part in path.parts)
+        ):
+            records.append(ModelRecord(**json.loads(b"".join(model_volume.read_file(entry.path)))))
+    return sorted(records, key=lambda record: (record.policy, record.version))
+
+
+def fetch_remote(policy: str, version: str, destination: Path) -> None:
+    source = Path(path_component(policy)) / path_component(version)
+    entries = model_volume.listdir(source.as_posix(), recursive=True)
+    if not any(Path(entry.path.lstrip("/")) == source / "metadata.json" for entry in entries):
+        raise FileNotFoundError(source)
+    if destination.exists():
+        raise FileExistsError(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as temp:
+        stage = Path(temp) / "model"
+        stage.mkdir()
+        (stage / "weights").mkdir()
+        for entry in entries:
+            relative = Path(entry.path.lstrip("/")).relative_to(source)
+            if ".." in relative.parts:
+                raise ValueError(f"unexpected file path: {entry.path}")
+            target = stage / relative
+            if entry.type == FileEntryType.DIRECTORY:
+                target.mkdir(parents=True, exist_ok=True)
+            elif entry.type == FileEntryType.FILE:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("wb") as file:
+                    model_volume.read_file_into_fileobj(entry.path, file)
+            else:
+                raise ValueError(f"unsupported model artifact: {entry.path}")
+        stage.rename(destination)
