@@ -29,10 +29,10 @@ TARMACS = ((78, 78, 82), (100, 86, 96), (96, 90, 82), (86, 84, 92))
 KERB_RED, KERB_WHITE = (200, 40, 40), (235, 235, 230)
 KERB_STRIPE_M = 0.15
 SURFACE_COLOURS = {
-    "asphalt": (108, 108, 112),
+    "asphalt": (74, 70, 66),
     "concrete": (168, 168, 162),
-    "bonded_gravel": (150, 132, 98),
-    "gravel": (178, 152, 112),
+    "bonded_gravel": (128, 108, 80),
+    "gravel": (115, 92, 66),
 }
 BARRIER_COLOURS = {
     "armco": (175, 178, 182),
@@ -52,8 +52,8 @@ class Look:
     `Look.dataset()` is the flatter look of the garage dataset's Godot frames.
     """
 
-    ground: tuple[int, int, int] = (100, 138, 68)
-    tarmac: tuple[int, int, int] = (66, 66, 70)
+    ground: tuple[int, int, int] = (100, 108, 50)
+    tarmac: tuple[int, int, int] = (58, 51, 46)
     line: tuple[int, int, int] = (238, 238, 236)
     sky_top: tuple[int, int, int] = (88, 138, 205)
     sky_horizon: tuple[int, int, int] = (198, 212, 228)

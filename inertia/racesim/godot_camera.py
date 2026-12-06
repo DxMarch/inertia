@@ -27,11 +27,14 @@ from inertia.racesim.track import RaceTrack
 from inertia.racesim.venue import RAMP_M, pit_lane
 
 PROJECT = Path(__file__).with_name("godot")
-GRASS = (51, 74, 37)
-TARMAC = (43, 44, 46)
+# Scene colours are as the camera shows them on sunlit flat ground (GP1 replay samples),
+# not albedos; `_albedo` inverts server.gd's lighting, measured by rendering flat grey scenes.
+GRASS = (100, 108, 50)
+TARMAC = (58, 51, 46)
 LINE = (236, 236, 234)
 LINE_WIDTH_M = 0.035
-SCENE_VERSION = 7  # bump when build_scene changes, to refresh cached scenes
+SPECKLE_MEAN = 0.8  # mean of the gravel noise ramp in server.gd (0.6 to 1.0)
+SCENE_VERSION = 12  # bump when build_scene changes, to refresh cached scenes
 
 
 def find_godot() -> str:
@@ -44,13 +47,27 @@ def find_godot() -> str:
     raise FileNotFoundError("Godot 4 not found: set INERTIA_GODOT or put `godot` on PATH")
 
 
+_ALBEDO_LEVELS = (0.0, 24.0, 48.0, 80.0, 120.0, 170.0, 230.0)
+_SHOWN_LEVELS = (13.0, 45.0, 71.0, 109.0, 161.0, 226.0, 255.0)
+
+
+def _albedo(shown: tuple[int, int, int]) -> tuple[int, int, int]:
+    r, g, b = (int(round(float(np.interp(v, _SHOWN_LEVELS, _ALBEDO_LEVELS)))) for v in shown)
+    return r, g, b
+
+
 class _Mesh:
-    def __init__(self, roughness: float = 0.9) -> None:
+    def __init__(self, roughness: float = 0.9, speckle: bool = False) -> None:
+        self.speckle = speckle
         self.vertices: list[float] = []
         self.colours: list[int] = []
         self.roughness = roughness
 
-    def quad(self, a, b, c, d, colour: tuple[int, int, int]) -> None:
+    def quad(self, a, b, c, d, shown: tuple[int, int, int]) -> None:
+        colour = _albedo(shown)
+        if self.speckle:  # the noise texture averages SPECKLE_MEAN, so brighten to keep the mean shade
+            red, green, blue = (min(255, round(v / SPECKLE_MEAN)) for v in colour)
+            colour = (red, green, blue)
         # Godot lights a face by its winding: wind every quad the same way, as seen from above.
         if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0:
             a, b, c, d = a, d, c, b
@@ -59,7 +76,12 @@ class _Mesh:
             self.colours.extend(colour)
 
     def as_json(self) -> dict:
-        return {"vertices": self.vertices, "colours": self.colours, "roughness": self.roughness}
+        return {
+            "vertices": self.vertices,
+            "colours": self.colours,
+            "roughness": self.roughness,
+            "speckle": self.speckle,
+        }
 
 
 def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) -> list[dict]:
@@ -69,6 +91,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
     stations = np.arange(0.0, g.length_m, step).tolist()
     segments = np.minimum(np.searchsorted(g.cumulative_s, stations, side="right") - 1, len(runoff.edges) - 1).tolist()
     surface = _Mesh()
+    gravel = _Mesh(speckle=True)
 
     def at(s: float, lateral: float, z: float = 0.0) -> tuple[float, float, float]:
         x, y, _ = g.point_at(s % g.length_m, lateral)
@@ -100,10 +123,19 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
                 if kind in ("flat", "sawtooth"):
                     colour = KERB_RED if k % 2 == 0 else KERB_WHITE
                     lift = 0.006 if kind == "sawtooth" else 0.003
+                elif kind == "gravel":  # speckle comes from a noise texture in server.gd
+                    gravel.quad(
+                        at(s0, sign * inner),
+                        at(s1, sign * inner),
+                        at(s1, sign * outer),
+                        at(s0, sign * outer),
+                        SURFACE_COLOURS[kind],
+                    )
+                    inner = outer
+                    continue
                 else:
                     base = np.asarray(SURFACE_COLOURS.get(kind, GRASS), float)
-                    grain = 22 if kind == "gravel" else 4
-                    r, gr, b = (int(v) for v in np.clip(base + rng.normal(0, grain), 0, 255))
+                    r, gr, b = (int(v) for v in np.clip(base + rng.normal(0, 4), 0, 255))
                     colour = (r, gr, b)
                     lift = 0.0
                 surface.quad(
@@ -164,7 +196,7 @@ def build_scene(track: RaceTrack, seed: int = 0, step: float = KERB_STRIPE_M) ->
             (cx + radius * math.cos(a1), cy + radius * math.sin(a1)),
         )
         hills.quad((*p0, -0.01), (*p1, -0.01), (*p1, max(h1, 1.0)), (*p0, max(h0, 1.0)), (84, 112, 62))
-    return [ground.as_json(), surface.as_json(), hills.as_json()]
+    return [ground.as_json(), surface.as_json(), gravel.as_json(), hills.as_json()]
 
 
 @dataclass

@@ -25,7 +25,7 @@ func _init():
 	viewport.add_child(world)
 	_environment(scene)
 	for part in scene["meshes"]:
-		_mesh(part)
+		await _mesh(part)
 	camera = Camera3D.new()
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
 	camera.fov = float(scene["hfov_deg"])
@@ -99,15 +99,41 @@ func _mesh(part):
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_COLOR] = colours
+	if part.get("speckle", false):
+		# ground-plane UVs, one 256 px noise tile per 5 m (about 2 cm per texel)
+		var uvs := PackedVector2Array()
+		for v in vertices:
+			uvs.append(Vector2(v.x, v.z) * 0.2)
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.roughness = float(part.get("roughness", 0.9))
+	if part.get("speckle", false):
+		# gravel: fine stone-sized noise (about 2 cm), shades from 0.6 to 1.0 of the vertex colour
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_VALUE
+		noise.frequency = 0.9
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(0.6, 0.6, 0.6))
+		ramp.set_color(1, Color(1.0, 1.0, 1.0))
+		var texture := NoiseTexture2D.new()
+		texture.noise = noise
+		texture.color_ramp = ramp
+		texture.seamless = true
+		texture.generate_mipmaps = true
+		texture.width = 256
+		texture.height = 256
+		await texture.changed
+		material.albedo_texture = texture
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = material
+	# flat ground casting onto itself gives shadow-acne stripes; only cars cast shadows
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(node)
 
 func _pose(request, cam_height: float, pitch_deg: float):
