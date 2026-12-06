@@ -244,7 +244,7 @@ class Expert:
             lookahead = 1.0
             shift = -self._offset(station + lookahead)  # aim back at the centreline
             behind = [t for t in traffic or [] if -3.0 < t.gap_m < 0 and t.speed > speed]
-            target_speed = 0.3 if behind else min(target_speed, RECOVERY_SPEED_MPS)  # let traffic by first
+            target_speed = min(target_speed, 0.3 if behind else RECOVERY_SPEED_MPS)  # let traffic by first
         s_target = station + lookahead
         right, left = g.width_at(s_target)
         offset = min(max(self._offset(s_target) + shift, -right + 0.1), left - 0.1)
