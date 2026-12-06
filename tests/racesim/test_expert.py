@@ -43,6 +43,17 @@ class ExpertTest(unittest.TestCase):
         expert.control(x, y, yaw, 3.0, 10.0, traffic=[car], lateral=car.lateral_m + 0.05)
         self.assertLess(expert.pass_side + expert._offset(10.0), car.lateral_m - 0.3)
 
+    def test_gives_up_a_pass_when_its_lane_closes(self):
+        g = self.track.geometry
+        expert = Expert(self.track, with_noise(DIFFICULTIES["hard"], False))
+        right, left = g.width_at(10.0)
+        car = Traffic(0.6, left - 0.2, 1.0)  # moved over onto the lane we were passing in
+        expert.passing, expert.pass_side = True, left - 0.1 - expert._offset(10.0)
+        x, y, yaw = g.point_at(10.0, car.lateral_m - 0.5)
+        expert.control(x, y, yaw, 3.0, 10.0, traffic=[car], lateral=car.lateral_m - 0.5)
+        self.assertFalse(expert.passing)
+        self.assertLess(expert.pass_side, left - 0.1 - expert._offset(10.0))
+
     def test_racing_line_uses_the_track_width(self):
         expert = Expert(self.track, with_noise(DIFFICULTIES["hard"], False))
         right, left = self.track.geometry.width_at(0.0)

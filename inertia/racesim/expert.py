@@ -208,6 +208,9 @@ class Expert:
             if side and (room_left if side > 0 else room_right) < PASS_ROOM_M:  # no room there
                 other = room_right if side > 0 else room_left
                 side = -side if other >= PASS_ROOM_M and gap >= 0.65 else 0.0
+                if not side:  # boxed in: give up the pass and fall back to following
+                    self.passing = False
+                    self.pass_side *= 0.9
             if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and side:
                 self.pass_side = car.lateral_m + side * 0.42 - self._offset(station)  # step out beside it
                 self.passing = True
