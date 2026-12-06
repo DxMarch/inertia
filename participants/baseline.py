@@ -1,7 +1,8 @@
-"""Camera-only driver: road-geometry planner or learned CNN, speed cap and a mandatory pit stop.
+"""Camera driver: road-geometry planner or learned CNN, radar traffic layer, speed cap, mandatory pit stop.
 
 `driver_config.json` in the weights directory selects the policy:
   "policy": "cv" (default, hand-written planner) or "learned" (needs inertia.weights.npz).
+Traffic keys (see participants/traffic.py): "traffic" (default true), "traffic_headway_s", ...
 """
 
 import json
@@ -12,6 +13,7 @@ import numpy as np
 from simulation.grand_prix.policy import Action, Observation
 
 from . import cv_planner
+from .traffic import TrafficLayer
 
 DEFAULTS = {"speed_cap": 5.4, "lost_speed": 1.5, "policy": "cv",
             # Learned policy only: weight of the new steering value in an EMA, and max change per step.
@@ -27,6 +29,7 @@ class Driver:
         self.planner = cv_planner.Driver()
         self.last_steer = 0.0
         self.learned = None
+        self.traffic = TrafficLayer(self.config)
 
     def load(self, weights_dir):
         if weights_dir is not None and (weights_dir / "driver_config.json").is_file():
@@ -37,8 +40,9 @@ class Driver:
             if weights_dir is None:
                 raise FileNotFoundError("policy 'learned' needs a weights directory")
             self.learned = LearnedPolicy(weights_dir)
-        elif self.config["policy"] != "cv":
+        if self.config["policy"] not in ("cv", "learned"):
             raise ValueError(f"unknown policy {self.config['policy']!r}")
+        self.traffic = TrafficLayer(self.config)
         # Warm the projection cache before the first timed action (also the learned fallback).
         cv_planner._centerline(np.zeros((240, 320, 3), dtype=np.uint8))
 
@@ -55,6 +59,8 @@ class Driver:
         if grip is not None:
             speed *= math.sqrt(min(1.0, max(0.4, grip)))
         speed = float(min(max(speed, self.config["lost_speed"]), self.config["speed_cap"]))
+        # Traffic last: it may lower the speed below lost_speed (down to traffic_min_speed) to avoid a car.
+        steer, speed = self.traffic.apply(steer, speed, observation)
         steer = float(min(max(steer, -0.4), 0.4))
 
         pit, compound = self._pit(situation)
