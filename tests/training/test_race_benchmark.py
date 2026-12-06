@@ -1,23 +1,22 @@
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-import numpy as np
-
-from inertia.racesim import race
-from inertia.racesim.camera import Look
 from inertia.training.benchmark import Evaluation, Result
-from inertia.training.race_benchmark import RaceResult, race_jobs, rank_races
-from inertia.training.race_look import dataset_look
+from inertia.training.model_registry import ModelRegistry
+from inertia.training.race_benchmark import RaceJob, RaceResult, race_jobs, rank_races, run_registered_race
+from inertia.training.simulator import SIM_COMMIT, SIM_TAG
 
 
 class RaceBenchmarkTest(unittest.TestCase):
-    def test_dataset_look_uses_garage_preset_without_changing_opponent_seed(self):
-        rng = np.random.default_rng(7)
-        control = np.random.default_rng(7)
-        with dataset_look():
-            self.assertEqual(race.Look.sample(rng), Look.dataset())
-        Look.sample(control)
-        self.assertEqual(rng.random(), control.random())
-        self.assertIs(race.Look, Look)
+    def test_registered_race_uses_fixed_dataset_look_and_records_pin(self):
+        job = RaceJob("mean", "v1", "Spielberg")
+        with patch("inertia.training.race_benchmark.run_race", return_value={}) as race:
+            result = run_registered_race(job, {"mean": Mock()}, ModelRegistry(Path("models")), 240.0)
+        self.assertFalse(race.call_args.args[1].random_look)
+        self.assertEqual(result.summary["look"], "dataset")
+        self.assertEqual(result.summary["simulator_tag"], SIM_TAG)
+        self.assertEqual(result.summary["simulator_commit"], SIM_COMMIT)
 
     def test_scoring_finishes_outrank_offline_error_and_report_penalties(self):
         rows = [Result("fast", "v1", Evaluation(0.1, {})), Result("legal", "v1", Evaluation(0.5, {}))]

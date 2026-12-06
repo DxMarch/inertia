@@ -67,6 +67,7 @@ class GaragePPOTest(unittest.TestCase):
 
         configs = [call.args[1] for call in race.call_args_list]
         self.assertEqual({cfg.pit_window for cfg in configs}, {(2, 2)})
+        self.assertTrue(all(not cfg.random_look for cfg in configs))
         self.assertEqual([cfg.opponents for cfg in configs], [1] * 3 + [3] * 9)
         for opponents in (1, 3):
             self.assertEqual({cfg.track.casefold() for cfg in configs if cfg.opponents == opponents}, TRAIN_TRACKS)
@@ -112,6 +113,8 @@ class GaragePPOTest(unittest.TestCase):
         solo, traffic = [call.args[1] for call in race.call_args_list]
         self.assertEqual((solo.laps, solo.cutoff_s), (1, 150.0))
         self.assertEqual((traffic.laps, traffic.cutoff_s), (3, None))
+        self.assertFalse(solo.random_look)
+        self.assertFalse(traffic.random_look)
 
     def test_tagged_simulator_digest_rejects_modified_tree(self):
         from inertia.training.garage_ppo import verify_simulator
@@ -120,7 +123,7 @@ class GaragePPOTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "race.py").write_text("changed")
-            with self.assertRaisesRegex(RuntimeError, "rl-sim-multicar-2026-12-06-v4"):
+            with self.assertRaisesRegex(RuntimeError, "rl-sim-multicar-2026-12-06-v5"):
                 verify_simulator(root)
 
     def test_camera_pooling_and_gae(self):

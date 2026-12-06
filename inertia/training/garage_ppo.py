@@ -1,6 +1,5 @@
 """Warm-start a camera policy from garage actions, then improve it with PPO."""
 
-import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -21,14 +20,8 @@ from inertia.racesim.pit import SERVER_PHASES
 from inertia.racesim.race import Car, RaceConfig, run_race
 from inertia.training.dataset import TEST_TRACKS, TRAIN_TRACKS, Shard
 from inertia.training.policies import PolicySpec
-from inertia.training.race_look import dataset_look
+from inertia.training.simulator import SIM_COMMIT, SIM_TAG, simulator_metadata, verify_simulator
 
-SIM_TAG, SIM_COMMIT, SIM_DIGEST = (
-    "rl-sim-multicar-2026-12-06-v4",
-    "c40f4040ff4a28e2a4b1bd6e97e4c178d2a1b2cf",
-    "07da2f732b919f7a3567ee0e71cf6ae5a0556314cfaccfa8fc940ce0529522c8",
-)
-SIM_ROOT = Path(__file__).resolve().parents[1] / "racesim"
 BC_EPOCHS = 5
 PPO_UPDATES = 4
 ROLLOUT_TICKS = 1024
@@ -37,17 +30,6 @@ PIT_WINDOW = (2, 2)
 OPPONENTS = 3
 DIFFICULTY = "medium"
 TRACKS = tuple(sorted(TRAIN_TRACKS)) + ("BrandsHatch", "Budapest", "Monza")
-
-
-def verify_simulator(root: Path = SIM_ROOT) -> None:
-    digest = hashlib.sha256()
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root)
-        if path.is_file() and not any(p.startswith(".") or p == "__pycache__" for p in relative.parts):
-            digest.update(relative.as_posix().encode() + b"\0")
-            digest.update(hashlib.sha256(path.read_bytes()).digest())
-    if digest.hexdigest() != SIM_DIGEST:
-        raise RuntimeError(f"race simulator files do not match {SIM_TAG} ({SIM_COMMIT})")
 
 
 def warm_start(shards: tuple[Shard, ...], seed: int, device: torch.device) -> ActorCritic:
@@ -295,10 +277,9 @@ def train_ppo(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -> Non
     (weights_dir.parent / "training.json").write_text(
         json.dumps(
             {
-                "simulator_tag": SIM_TAG,
-                "simulator_commit": SIM_COMMIT,
-                "simulator_tree_sha256": SIM_DIGEST,
+                **simulator_metadata(),
                 "renderer": "numpy",
+                "look": "dataset-randomized",
                 "opponents": OPPONENTS,
                 "difficulty": DIFFICULTY,
                 "max_strikes": 5,
@@ -319,19 +300,19 @@ def evaluate_residual(weights_dir: Path, tracks: tuple[str, ...], seed: int) -> 
         for opponents, laps in ((0, 1), (OPPONENTS, RACE_LAPS)):
             driver = ResidualDriver()
             driver.load(weights_dir)
-            with dataset_look():
-                result = run_race(
-                    driver,
-                    RaceConfig(
-                        track=track,
-                        seed=seed,
-                        opponents=opponents,
-                        grid_slot=opponents,
-                        laps=laps,
-                        pit_window=PIT_WINDOW,
-                        cutoff_s=None if opponents else 150.0,
-                    ),
-                )
+            result = run_race(
+                driver,
+                RaceConfig(
+                    track=track,
+                    seed=seed,
+                    opponents=opponents,
+                    grid_slot=opponents,
+                    laps=laps,
+                    pit_window=PIT_WINDOW,
+                    cutoff_s=None if opponents else 150.0,
+                    random_look=False,
+                ),
+            )
             if opponents:
                 scoring += int(result["scores"])
                 strikes += int(result["strikes"])
@@ -380,10 +361,10 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
             grid_slot=opponents,
             cutoff_s=450,
             start_light_count=0,
+            random_look=False,
         )
         ep = Episode(config.grid_slot)
-        with dataset_look():
-            result = run_race(ResidualCollector(model, device, ep, seed=config.seed), config, on_tick=ep.on_tick)
+        result = run_race(ResidualCollector(model, device, ep, seed=config.seed), config, on_tick=ep.on_tick)
         ep.finish(result)
         ppo_update(model, optimizer, [ep], device)
         races.append(
@@ -415,9 +396,7 @@ def train_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed: int) -
         metadata.write_text(
             json.dumps(
                 {
-                    "simulator_tag": SIM_TAG,
-                    "simulator_commit": SIM_COMMIT,
-                    "simulator_tree_sha256": SIM_DIGEST,
+                    **simulator_metadata(),
                     "device": str(device),
                     "renderer": "numpy",
                     "look": "dataset",

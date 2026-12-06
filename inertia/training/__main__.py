@@ -119,6 +119,9 @@ def main(argv: list[str] | None = None) -> None:
             print(f"No trained artifact: {', '.join(missing)}", file=sys.stderr)
         if not rows:
             parser.error("no trained artifacts to benchmark; run train first")
+        if races:
+            sim = races[0].summary
+            print(f"Race simulator: {sim['simulator_tag']} ({sim['simulator_commit']})", file=sys.stderr)
         if args.offline_only:
             print(render(rows, args.format), end="")
         else:

@@ -11,7 +11,7 @@ from inertia.racesim.race import RaceConfig, run_race
 from inertia.training.benchmark import Evaluation, Result
 from inertia.training.model_registry import ModelRegistry
 from inertia.training.policies import Driver, PolicySpec
-from inertia.training.race_look import dataset_look
+from inertia.training.simulator import simulator_metadata, verify_simulator
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,7 @@ def race_jobs(rows: list[Result]) -> list[RaceJob]:
 def run_registered_race(
     job: RaceJob, specs: dict[str, PolicySpec], models: ModelRegistry, cutoff_s: float
 ) -> RaceResult:
+    verify_simulator()
     driver = specs[job.policy].driver()
     driver.load(models.path(job.policy, job.version) / "weights")
     if not callable(getattr(driver, "choose_starting_tyre", None)):
@@ -60,10 +61,10 @@ def run_registered_race(
         difficulty="medium",
         max_strikes=5,
         renderer="numpy",
+        random_look=False,
         cutoff_s=cutoff_s,
     )
-    with dataset_look():
-        return RaceResult(job, {**run_race(driver, config), "look": "dataset"})
+    return RaceResult(job, {**run_race(driver, config), "look": "dataset", **simulator_metadata()})
 
 
 def rank_races(offline: list[Result], races: list[RaceResult]) -> list[Result]:

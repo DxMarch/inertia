@@ -138,8 +138,8 @@ when available and reads from the local garage dataset. Modal saves the actor
 and rollout metadata to the versioned model registry, not to Git.
 
 PPO verifies the race simulator source/assets against
-[`rl-sim-multicar-2026-12-06-v4`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06-v4)
-(`c40f4040ff4a28e2a4b1bd6e97e4c178d2a1b2cf`) before training. It runs four
+[`rl-sim-multicar-2026-12-06-v5`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06-v5)
+(`0465daf8461033d2e48522de726c1a49a482201c`) before training. It runs four
 updates on six circuits (Zandvoort remains held out), using the NumPy renderer
 in three-lap races against three medium bots with a lap-two pit window.
 Reward favors progress per tick, penalizes time, off-track driving, strikes,
@@ -163,7 +163,7 @@ Rollouts and checkpoint selection use racesim's NumPy `Look.dataset()` preset.
 Rollouts add seeded brightness, contrast and small
 pixel shifts on the actor input. The camera planner sees the original frame.
 The simulator pin is the `SIM_TAG, SIM_COMMIT, SIM_DIGEST` tuple in
-`inertia/training/garage_ppo.py`; the digest must match the tagged simulator
+`inertia/training/simulator.py`; the digest must match the tagged simulator
 files in the training checkout. The trainer writes the latest weights and
 race metrics after each update, and the Modal factory publishes the selected
 weights when training returns. The submission entry point is unchanged.
