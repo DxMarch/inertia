@@ -11,16 +11,16 @@ import numpy as np
 from inertia.perception.learned import CHECKPOINT, HEIGHT, WIDTH, model_pixels
 
 
-def _load_split(dataset: Path, split: str) -> tuple[np.ndarray, np.ndarray]:
-    manifest = json.loads((dataset / "manifest.json").read_text())
-    paths = manifest["split"][split]["shards"]
-    shards = {row["path"]: row for row in manifest["shards"]}
-    size = sum(shards[name]["frames"] for name in paths)
+def _load_shards(paths: tuple[Path, ...]) -> tuple[np.ndarray, np.ndarray]:
+    size = 0
+    for path in paths:
+        with np.load(path, allow_pickle=False) as shard:
+            size += len(shard["actions"])
     images = np.empty((size, HEIGHT, WIDTH, 3), dtype=np.uint8)
     labels = np.empty((size, 2), dtype=np.float32)
     offset = 0
-    for name in paths:
-        with np.load(dataset / "shards" / name, allow_pickle=False) as shard:
+    for path in paths:
+        with np.load(path, allow_pickle=False) as shard:
             frames = shard["frames"]
             targets = np.column_stack((shard["actions"][:, 0], np.abs(shard["curvature_per_m"])))
             valid = np.isfinite(targets).all(axis=1)
@@ -29,7 +29,7 @@ def _load_split(dataset: Path, split: str) -> tuple[np.ndarray, np.ndarray]:
             labels[offset:end] = targets[valid]
             offset = end
     if not offset:
-        raise ValueError(f"No labelled frames for {split!r}")
+        raise ValueError("No labelled frames in supplied shards")
     return images[:offset], labels[:offset]
 
 
@@ -68,7 +68,15 @@ def _model(torch: Any) -> Any:
     return PerceptionCNN()
 
 
-def train(dataset: Path, output: Path, *, epochs: int, device: str, seed: int = 42) -> None:
+def fit_shards(
+    paths: tuple[Path, ...],
+    output: Path,
+    *,
+    epochs: int,
+    device: str,
+    seed: int,
+    test_paths: tuple[Path, ...] = (),
+) -> None:
     torch = import_module("torch")
     torch.manual_seed(seed)
     if device.startswith("cuda"):
@@ -77,9 +85,9 @@ def train(dataset: Path, output: Path, *, epochs: int, device: str, seed: int = 
     else:
         torch.set_num_threads(4)
     rng = np.random.default_rng(seed)
-    images, labels = _load_split(dataset, "train")
-    test_images, test_labels = _load_split(dataset, "test")
-    print(f"Loaded {len(images)} train and {len(test_images)} held-out frames", flush=True)
+    print(f"Loading {len(paths)} training shards on {device}", flush=True)
+    images, labels = _load_shards(paths)
+    print(f"Loaded {len(images)} training frames", flush=True)
     model = _model(torch).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=0.0001)
@@ -106,18 +114,28 @@ def train(dataset: Path, output: Path, *, epochs: int, device: str, seed: int = 
         print(f"Epoch {epoch + 1}/{epochs} train loss: {total_loss.item() / len(order):.5f}", flush=True)
 
     model.eval()
-    with torch.inference_mode():
-        total_error = torch.zeros(2, device=device)
-        for start in range(0, len(test_images), batch_size):
-            frames = torch.from_numpy(test_images[start : start + batch_size]).to(device)
-            targets = torch.from_numpy(test_labels[start : start + batch_size]).to(device)
-            total_error += (model(frames) - targets).abs().sum(dim=0)
-        steer_mae, curvature_mae = (total_error / len(test_images)).tolist()
-    print(f"Held-out MAE: steering={steer_mae:.5f} rad; curvature={curvature_mae:.5f} 1/m", flush=True)
+    if test_paths:
+        del images, labels
+        test_images, test_labels = _load_shards(test_paths)
+        with torch.inference_mode():
+            total_error = torch.zeros(2, device=device)
+            for start in range(0, len(test_images), batch_size):
+                frames = torch.from_numpy(test_images[start : start + batch_size]).to(device)
+                targets = torch.from_numpy(test_labels[start : start + batch_size]).to(device)
+                total_error += (model(frames) - targets).abs().sum(dim=0)
+            steer_mae, curvature_mae = (total_error / len(test_images)).tolist()
+        print(f"Held-out MAE: steering={steer_mae:.5f} rad; curvature={curvature_mae:.5f} 1/m", flush=True)
     output.mkdir(parents=True, exist_ok=True)
     example = torch.zeros((1, HEIGHT, WIDTH, 3), dtype=torch.uint8)
     exported = torch.jit.freeze(torch.jit.trace(model.cpu(), example))
     exported.save(str(output / CHECKPOINT))
+
+
+def train(dataset: Path, output: Path, *, epochs: int, device: str, seed: int = 42) -> None:
+    splits = json.loads((dataset / "manifest.json").read_text())["split"]
+    paths = tuple(dataset / "shards" / name for name in splits["train"]["shards"])
+    test_paths = tuple(dataset / "shards" / name for name in splits["test"]["shards"])
+    fit_shards(paths, output, epochs=epochs, device=device, seed=seed, test_paths=test_paths)
 
 
 def main() -> None:

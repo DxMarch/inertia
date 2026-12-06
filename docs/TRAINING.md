@@ -101,6 +101,20 @@ uv run --group train gp-sim lap --track Zandvoort --policy . \
   --entry-point inertia.learned_driver:Driver --weights-dir weights/learned-perception
 ```
 
+With the [model factory](https://github.com/DxMarch/inertia/pull/14) present, the
+same trainer and driver can be ranked alongside other approaches:
+
+```sh
+uv run python -m inertia.training --backend modal \
+  --plugin inertia.training.learned_plugin train learned-perception --gpu L4 --seed 42
+uv run python -m inertia.training --backend modal \
+  --plugin inertia.training.learned_plugin benchmark
+```
+
+Pass the other approaches' plug-ins to the benchmark as well when their
+artifacts are in the registry. Replay scores compare against the teachers'
+speed labels; use solo laps to judge the independently tuned speed formula.
+
 ## Evaluation
 
 Evaluate offline on Zandvoort, then drive local laps with the public simulator

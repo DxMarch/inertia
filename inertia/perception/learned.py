@@ -14,8 +14,10 @@ WIDTH = 160
 def model_pixels(frames: np.ndarray) -> np.ndarray:
     height, width = frames.shape[-3:-1]
     if (height, width) == (2 * HEIGHT, 2 * WIDTH):
-        blocks = frames.reshape(*frames.shape[:-3], HEIGHT, 2, WIDTH, 2, 3)
-        return np.asarray((blocks.sum(axis=(-4, -2), dtype=np.uint16) + 2) // 4, dtype=np.uint8)
+        total = np.add(frames[..., ::2, ::2, :], frames[..., 1::2, ::2, :], dtype=np.uint16)
+        total += frames[..., ::2, 1::2, :]
+        total += frames[..., 1::2, 1::2, :]
+        return np.asarray((total + 2) // 4, dtype=np.uint8)
     if (height, width) == (HEIGHT, WIDTH):
         return frames
     ys = np.arange(HEIGHT) * height // HEIGHT
