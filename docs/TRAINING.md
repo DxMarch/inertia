@@ -157,12 +157,172 @@ uv run modal run inertia/training/train.py --name d1-all --all-tracks --dagger i
 ```
 
 `runs/` is gitignored. Add a `driver_config.json` (see
-[DRIVER.md](DRIVER.md#weights)), drive local laps, then publish as in
+[DRIVER.md](DRIVER.md#camera-cnn-weights-for-local-tooling)), drive local laps, then publish as in
 [SUBMITTING.md](SUBMITTING.md).
+
+### Compare the combined policies
+
+Once their artifacts are published to the same registry, load the plug-ins
+in one benchmark. This includes both classical presets, imitation, learned
+perception, lap memory and learned residual PPO alongside the factory's two
+reference policies.
+
+```sh
+uv run --group train python -m inertia.training \
+  --plugin inertia.training.cv_planner_policy \
+  --plugin inertia.training.e2e_factory \
+  --plugin inertia.training.learned_plugin \
+  --plugin inertia.training.lap_memory_plugin \
+  --plugin inertia.training.learned_ppo \
+  benchmark --format csv --lap-details data/solo-laps.json
+```
+
+The single-lap leaderboard cannot measure the effect of lap memory; see the
+[two-lap comparison](LEARNED_PERCEPTION.md#lap-memory-policy) for that.
+
+### Compare Casimir's GP3 submission
+
+For a local benchmark, register `casimir-gp3` from Casimir's
+[unmodified checkout](https://github.com/DxMarch/inertia/tree/9f161db5114bfaa2c080b7002495b6edb5ee3d36)
+and the [pinned Hugging Face weights](https://huggingface.co/crawall/inertia/tree/f783f86fa86e2604ae06ac6351ff4ec193cc9315).
+Run these from the factory checkout; the two destinations must be new directories:
+
+```sh
+git worktree add --detach ../inertia-casimir 9f161db5114bfaa2c080b7002495b6edb5ee3d36
+uvx --from huggingface_hub hf download crawall/inertia \
+  --revision f783f86fa86e2604ae06ac6351ff4ec193cc9315 --local-dir data/casimir-weights
+uv run python -m inertia.training.casimir_policy \
+  --checkout ../inertia-casimir --weights data/casimir-weights
+uv run --group train python -m inertia.training \
+  --plugin inertia.training.casimir_policy \
+  --plugin inertia.training.learned_plugin --plugin inertia.training.learned_ppo \
+  benchmark --race --cutoff 450 \
+  --policy casimir-gp3 --policy learned-perception --policy learned-residual-ppo
+```
+
+The factory verifies the checkpoint and config hashes when importing them and
+uses the local worktree when benchmarking. The factory instance disables the
+practice-only camera probe so replay and solo laps measure driving actions;
+race behavior is unchanged. Keep the worktree at that path (or
+register again in a new registry); this external policy is not available on the
+Modal backend or through the submission selector. The other two policies need
+artifacts already staged in the same registry.
+
+### Garage imitation and PPO
+
+Install the train group (`uv sync --group train`). The plug-in exposes
+`garage-multicar-bc` (behaviour cloning alone) and `garage-multicar-ppo` (the same warm start,
+followed by PPO). Both use camera and speed, retain the existing rule-based
+starting tyres and pit requests, and leave the default submission driver
+unchanged. The actor pools camera pixels spatially and PPO learns from live
+opponent radar (not available in the garage data). Steering and speed are
+bounded to ±0.4 rad and 0–8 m/s.
+
+```sh
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-multicar-bc --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-multicar-ppo --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo benchmark --race \
+    --policy mean --policy speed-linear --policy garage-multicar-bc --policy garage-multicar-ppo \
+    --lap-details data/garage-races.json
+```
+
+For a local run, drop `--backend modal` and `--gpu T4`; the trainer uses CUDA
+when available and reads from the local garage dataset. Modal saves the actor
+and rollout metadata to the versioned model registry, not to Git.
+
+PPO verifies the race simulator source/assets against
+[`rl-sim-multicar-2026-12-06-v5`](https://github.com/DxMarch/inertia/tree/rl-sim-multicar-2026-12-06-v5)
+(`0465daf8461033d2e48522de726c1a49a482201c`) before training. It runs four
+updates on six circuits (Zandvoort remains held out), using the NumPy renderer
+in three-lap races against three medium bots with a lap-two pit window.
+Reward favors progress per tick, penalizes time, off-track driving, strikes,
+sporting time penalties and fifth-strike disqualification, and rewards scoring
+a finish. The actor is not credited for server-controlled pit-lane steps.
+The artifact's `training.json` records the simulator pin and each race result.
+
+#### Residual PPO curriculum
+
+`garage-residual-ppo` reuses the garage-trained encoder and starts with a
+zero-output actor over a white-line camera planner with radar-based following
+distance. PPO learns bounded steering and speed corrections; the planner still
+caps following speed and the existing tyre strategy requests pit stops. The
+curriculum cycles through the public training circuits: three two-lap races
+against one easy bot, then nine three-lap races against three medium bots.
+Training races use a lap-two pit window. Zandvoort stays held out. After
+updates 3, 9 and 12, deterministic driving on the unaugmented race camera on the
+training circuits selects the checkpoint with the most scoring finishes and then
+fewest strikes against three medium bots, followed by solo laps and traffic progress.
+Rollouts and checkpoint selection use racesim's NumPy `Look.dataset()` preset.
+Rollouts add seeded brightness, contrast and small
+pixel shifts on the actor input. The camera planner sees the original frame.
+The simulator pin is the `SIM_TAG, SIM_COMMIT, SIM_DIGEST` tuple in
+`inertia/training/simulator.py`; the digest must match the tagged simulator
+files in the training checkout. The trainer writes the latest weights and
+race metrics after each update, and the Modal factory publishes the selected
+weights when training returns. The submission entry point is unchanged.
+Pass `--resume-actor /path/to/actor.pt` to initialize from a previous residual
+PPO checkpoint instead of warm-starting from the garage dataset.
+
+```sh
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo train garage-residual-ppo --gpu T4
+uv run python -m inertia.training --backend modal --plugin inertia.training.garage_ppo benchmark --race \
+    --policy garage-residual-ppo --policy garage-multicar-bc --cutoff 450 \
+    --lap-details data/residual-races.json
+```
+
+#### Residual PPO over PR #17
+
+`learned-residual-ppo` freezes PR #17's learned perception driver and uses its
+unaugmented action and pit decision as the base. The garage-warm-started actor
+begins at zero correction. PPO penalizes squared normalized mean corrections,
+and the applied deltas never exceed 0.012 rad or 0.25 m/s. Only the actor's
+rollout inputs receive the residual brightness, contrast and pixel-shift
+augmentation.
+
+Rollouts use three medium opponents and the v5 NumPy dataset look. Checkpoints
+are compared with the exact teacher artifact on Spielberg, Spa and Silverstone
+at seeds 12, 23 and 34; Zandvoort stays out of rollout training and selection.
+A candidate must match or improve the teacher's scoring finishes **and** have
+strictly fewer strikes. If none qualifies, the published `weights/` directory
+contains only the teacher. `challenger/actor.pt` is kept separately for
+benchmarking, not selected automatically. See `training.json` for the teacher
+identity, validation totals and per-race simulator pin.
+
+```sh
+uv run python -m inertia.training --backend modal --plugin inertia.training.learned_ppo train learned-residual-ppo --gpu T4
+```
+
+For local training or a Modal workspace without the teacher registered, pass
+`--learned-base /path/to/learned-perception.pt` from
+`learned-perception/20261206-0938-learned-v2` in the model registry. Modal stages
+the supplied checkpoint for this run; the trainer verifies its digest.
+
+##### Stage the update-6 challenger
+
+Fetch the full artifact from Modal's `inertia-model-registry` volume. Copy the
+frozen teacher and the actor from `challenger/` (not the factory's default
+`weights/actor.pt`) into a fresh staging directory outside the source tree:
+
+```sh
+artifact="$HOME/inertia-ppo-update6-artifact"
+weights="$HOME/inertia-ppo-update6-weights"
+uv run python -m inertia.training --backend modal fetch \
+  learned-residual-ppo 20261206-130416-a516c2a938d9 "$artifact"
+mkdir "$weights"
+cp "$artifact/weights/learned-perception.pt" "$weights/"
+cp "$artifact/challenger/actor.pt" "$weights/"
+printf '%s\n' learned-residual-ppo > "$weights/policy.txt"
+```
+
+Stage those three files in the weights repository; do not commit them to the
+source repository. The optional policy applies the actor's corrections to
+steering and speed and keeps learned perception's tyre and pit decisions.
+Without the explicit selector, the staged teacher still selects ordinary
+learned perception.
 
 ## Evaluation
 
-Evaluate offline on Zandvoort, then drive local laps with the public simulator
+Evaluate offline on Zandvoort, then drive local laps with our simulator
 (see the [README](../README.md#local-simulator)). Model input is always 160×120
 (Godot frames averaged down 2×), but the local renderer draws the track
 differently, so a model trained only on Godot frames may behave differently there
@@ -190,10 +350,13 @@ and speed MAE/RMSE in physical units. Untrained policies are reported separately
 Use repeatable `--policy NAME` to select entrants when a shared registry has
 artifacts whose plug-ins are not available in the current checkout.
 
+Solo laps do not exercise race traffic, tyres or pit strategy, and their
+CPU-rendered camera differs from the official race view.
+
 ### Multi-car benchmark
 
-With the [team race simulator](https://github.com/DxMarch/inertia/tree/a4812115e4af9515267e83205a2176c4faf63e86)
-in your checkout, add the optional race leaderboard:
+With the team race simulator included in this branch, add the optional race
+leaderboard:
 
 ```sh
 mkdir -p data
@@ -220,10 +383,44 @@ look. The race CSV/Markdown includes a `race_look` column and race JSON records
 the look on each job. Neither NumPy look reproduces the official camera,
 and bot opponents and CPU inference timings do not reproduce portal race conditions.
 
+To reproduce the PPO comparison protocol from PR #21 instead, use
+`benchmark --race`. It verifies the v5 simulator pin, runs one three-lap
+dataset-look race per public circuit with three medium bots, and writes the
+race-only table to stdout. It ranks scoring finishes first, then total adjusted
+time for a perfect result; otherwise it compares finishes, progress,
+disqualifications and strikes before offline error. In this mode
+`--lap-details` writes the raw race records.
+
+### Classical planner tuning
+
+```sh
+uv run python -m inertia.training.tune_cv_planner --run-dir runs/cv-planner-42
+```
+
+The search uses available CPU cores, capped at one worker per 2 GiB of
+available memory by default. It samples 16 parameter sets, then draws 8 local
+samples around the best. On Spielberg, Silverstone and Spa, it ranks clean
+completions first, then total lap time. The four
+fastest clean candidates are stress-tested at higher speed and lateral
+acceleration limits with a different camera seed. The selected candidate and
+the reference then run on all four circuits, including Zandvoort, with a
+fresh camera seed. See [DATA.md](DATA.md#local-laps) for the measured results.
+
+The gitignored `results.json` records each lap and the adoption decision.
+`PlannerParams()` preserves the untuned reference; `Driver()` uses the tuned
+`DEFAULT_PARAMS`. To rank both presets alongside other policies, publish
+their fixed parameters to the model registry (no search is run here):
+
+```sh
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy train cv-planner-untuned
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy train cv-planner-tuned
+uv run python -m inertia.training --plugin inertia.training.cv_planner_policy benchmark
+```
+
 ## Simulator tools
 
-Training-only tools in `inertia/training/` that run our `Driver` (or a privileged
-map expert) in the public simulator's physics. They keep local state outside git:
+Training-only tools in `inertia/training/` that run the NumPy camera CNN driver
+(or a privileged map expert) in the public simulator's physics. They keep local state outside git:
 in `$INERTIA_WORK` if set (`mlflow/`, `weights_runs/`), otherwise in `runs/`.
 
 | Module | What it does |
@@ -244,7 +441,14 @@ uv run python -m inertia.training.dagger.collect runs/dagger/iter1 --weights run
 uv run mlflow ui --backend-store-uri sqlite:///runs/mlflow/mlflow.db
 ```
 
-The tools switch the practice probe off, since rollouts use the `practice` phase.
+`run_laps` uses the CNN entry point when the archived source has it and the
+staged weights are for the CNN only. Otherwise it uses `driver:Drive`; pass
+`--entry-point` to override this choice. CNN laps disable the practice probe in
+a temporary copy of the weights and config so all timed actions are driving actions.
+Set `GP_SIM` to the `gp-sim` executable in a separate simulator environment
+if it isn't installed in the environment running `run_laps`.
+
+The rollout tools switch the practice probe off, since rollouts use the `practice` phase.
 The simulator camera is not the race's Godot camera, so DAgger frames come from a
 different renderer than the garage dataset.
 

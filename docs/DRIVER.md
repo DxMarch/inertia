@@ -5,15 +5,36 @@ How the official runner calls our driver. Source: the template's
 
 ## Lifecycle
 
-1. The runner imports `Drive` from `driver.py` at the repo root. Our `Drive` is
-   `inertia.driver.Driver`: the camera CNN in `inertia/policy/cnn.py`
-   plus rule-based tyre and pit strategy. See [Weights](#weights).
+1. The runner imports `Drive` from `driver.py` at the repo root. It selects
+   a driving policy but keeps the same tyre and mandatory-pit strategy for all.
 2. It constructs `Drive()` with no arguments and calls `load(weights_dir)` once,
    with the staged Hugging Face tree (or `None`).
 3. Before a race it may call `choose_starting_tyre(race_info) -> "soft" | "medium" | "hard"`.
 4. Every control tick it calls `drive(observation)`, which must return a
    `simulation.grand_prix.policy.Action`. A look-alike class is rejected, so
    race-time code imports `Action` from `simulation`, which the official servers provide.
+
+## Select a policy
+
+Put a UTF-8 `policy.txt` in the root of the staged weights tree, containing
+one of these names. No environment variable or entry-point override is needed.
+
+| Policy | Required checkpoint in the weights root |
+| --- | --- |
+| `cv-planner-tuned` | None |
+| `cv-planner-untuned` | None |
+| `learned-perception` | `learned-perception.pt` |
+| `learned-residual-ppo` | `learned-perception.pt`, `actor.pt` |
+| `lap-memory` | `learned-perception.pt` |
+| `e2e-imitation` | `e2e-imitation.pt` |
+
+Without `policy.txt`, `Drive` uses learned perception if its checkpoint is
+staged, otherwise the tuned classical planner. Learned perception led the
+documented solo leaderboard; the tuned classical planner is the weightless
+default. Lap memory, imitation, and residual PPO are opt-in. To stage the
+residual PPO update-6 challenger, see [the staging instructions](TRAINING.md#stage-the-update-6-challenger).
+An unknown name or an explicitly
+selected model with a missing checkpoint fails at load.
 
 ## Limits
 
@@ -30,9 +51,12 @@ step, but the template says a worker timeout closes its process. The local
 simulator enforces no time limits. `load` may only read files inside
 `weights_dir`; any failure there fails the run.
 
-## Weights
+## Camera CNN weights for local tooling
 
-`load` fails without these files at the root of the weights directory:
+The evaluation and DAgger tools can load the inherited camera CNN via
+`inertia.policy.cnn_driver:Driver`. These weights do not select a policy through
+`driver:Drive`, and this local entry point is distinct from the factory's pinned
+external [Casimir GP3 policy](TRAINING.md#compare-casimirs-gp3-submission).
 
 - `inertia.weights.npz`: the CNN checkpoint, format `inertia-cnn-v1`. Float32
   tensors (`conv{i}.weight`/`.bias` with batch norm folded in, then
@@ -41,7 +65,7 @@ simulator enforces no time limits. `load` may only read files inside
   NumPy only.
 - `driver_config.json` (optional): overrides `speed_cap`, `lost_speed`,
   `steer_ema`, `steer_rate`, `speed_gain`, `pit_early` and `practice_probe`
-  (defaults in `inertia/driver.py`), and the radar traffic layer's `traffic*` and
+  (defaults in `inertia/policy/cnn_driver.py`), and the radar traffic layer's `traffic*` and
   `overtake*` keys (defaults in `inertia/strategy/traffic.py`; behind a stopped car
   it stops at the standstill gap, `traffic_min_speed` 0).
   - `pit_early` (default `true`): request the mandatory stop as soon as the pit

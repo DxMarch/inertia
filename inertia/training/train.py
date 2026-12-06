@@ -48,6 +48,7 @@ def train(
     import math
     import time
     from pathlib import Path
+    from typing import Any, cast
 
     import numpy as np
     import torch
@@ -137,7 +138,9 @@ def train(
                 x = torch.cat((x, speed[:, None]), 1)
             return self.fc1(F.relu(self.fc0(x)))
 
-    net = Net().to(dev).to(memory_format=torch.channels_last)
+    net = Net().to(dev)
+    # PyTorch 2.6's Module.to stubs omit the memory_format overload.
+    cast(Any, net).to(memory_format=torch.channels_last)
     mean = torch.tensor(MEAN, device=dev).view(1, 3, 1, 1)
     std = torch.tensor(STD, device=dev).view(1, 3, 1, 1)
 
@@ -301,13 +304,15 @@ def train(
     out_dir.mkdir(parents=True, exist_ok=True)
     net.eval().cpu()
     torch.save(net.state_dict(), out_dir / "model.pt")
-    export = {}
+    export: dict[str, Any] = {}
     convs = [m for m in net.features if isinstance(m, nn.Conv2d)]
     bns = [m for m in net.features if isinstance(m, nn.BatchNorm2d)]
     for i, (c, bn) in enumerate(zip(convs, bns, strict=True)):
-        scale = bn.weight / torch.sqrt(bn.running_var + bn.eps)
+        variance, running_mean = bn.running_var, bn.running_mean
+        assert variance is not None and running_mean is not None
+        scale = bn.weight / torch.sqrt(variance + bn.eps)
         export[f"conv{i}.weight"] = (c.weight * scale[:, None, None, None]).detach().numpy().astype(np.float32)
-        export[f"conv{i}.bias"] = (bn.bias - bn.running_mean * scale).detach().numpy().astype(np.float32)
+        export[f"conv{i}.bias"] = (bn.bias - running_mean * scale).detach().numpy().astype(np.float32)
     export["fc0.weight"] = net.fc0.weight.detach().numpy().astype(np.float32)
     export["fc0.bias"] = net.fc0.bias.detach().numpy().astype(np.float32)
     export["fc1.weight"] = net.fc1.weight.detach().numpy().astype(np.float32)
@@ -334,15 +339,16 @@ def train(
     np.savez(out_dir / "inertia.weights.npz", meta=np.array(json.dumps(meta)), **export)
     # Reference outputs for the NumPy port check: 8 test frames, raw 120x160 pooled → we store indices.
     with torch.no_grad():
-        idx = test_idx[:: max(1, len(test_idx) // 8)][:8]
-        x = frames[torch.from_numpy(idx).to(dev)][:, CROP[0] : CROP[1]].permute(0, 3, 1, 2).float().cpu() / 255
-        ref = net((x - mean.cpu()) / std.cpu(), torch.from_numpy(L["meas_speed"][idx] / SPEED_SCALE)).numpy()
+        ref_idx = test_idx[:: max(1, len(test_idx) // 8)][:8]
+        raw_frames = frames[torch.from_numpy(ref_idx).to(dev)]
+        x = raw_frames[:, CROP[0] : CROP[1]].permute(0, 3, 1, 2).float().cpu() / 255
+        ref = net((x - mean.cpu()) / std.cpu(), torch.from_numpy(L["meas_speed"][ref_idx] / SPEED_SCALE)).numpy()
     np.savez(
         out_dir / "reference.npz",
-        idx=idx,
+        idx=ref_idx,
         out=ref,
-        frames120=frames[torch.from_numpy(idx).to(dev)].cpu().numpy(),
-        speeds=L["meas_speed"][idx],
+        frames120=raw_frames.cpu().numpy(),
+        speeds=L["meas_speed"][ref_idx],
     )
     (out_dir / "report.json").write_text(json.dumps(dict(meta=meta, history=history), indent=1))
     vol.commit()

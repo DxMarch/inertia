@@ -47,6 +47,9 @@ jobs:
             curl -fsSL -o "weights/$f" "https://huggingface.co/$WEIGHTS_REPO/resolve/$WEIGHTS_SHA/$f"
           done
 
-      # A full solo lap of our driver:Drive in the organizers' public simulator.
+      # Keep the default-entry smoke test and test the inherited CNN with its pinned weights.
       - name: Local lap (Spielberg)
-        run: uv run gp-sim lap --track spielberg --policy . --weights-dir weights
+        run: uv run gp-sim lap --track spielberg --policy .
+
+      - name: Local CNN lap (Spielberg)
+        run: uv run gp-sim lap --track spielberg --policy . --entry-point inertia.policy.cnn_driver:Driver --weights-dir weights

@@ -1,7 +1,7 @@
 # Evaluation tooling
 
-Offline tools we used to choose each round's entry. None of this runs on the race server:
-the submitted driver is `driver.py` → `inertia/driver.py`. Everything here races our driver in
+Offline tools we used to choose each round's entry. None of this runs on the race server.
+The historical experiments ran the source/weights pairs in [SUBMISSIONS.md](../docs/SUBMISSIONS.md) in
 Daniel's race simulator (branch `devin/1796533325-race-simulator`, built on the organizers' public
 `cognition-grand-prix-sim`) on Modal, one container per race.
 
@@ -25,4 +25,4 @@ Daniel's race simulator (branch `devin/1796533325-race-simulator`, built on the 
 - **Weights:** Hugging Face `crawall/inertia` (public). See `docs/SUBMISSIONS.md`.
 
 Paths in these scripts assume the workspace layout (`$INERTIA_WORK` holding the sim checkout, data and
-staged weights). They are kept as we ran them, not cleaned into a package.
+staged weights). They are kept as we ran them, not cleaned into a package or subject to Ruff.

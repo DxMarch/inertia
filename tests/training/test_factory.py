@@ -2,6 +2,8 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
@@ -9,7 +11,9 @@ from unittest.mock import patch
 import numpy as np
 from simulation.grand_prix.policy import Action
 
+from inertia.perception.cv_planner import DEFAULT_PARAMS, PlannerParams
 from inertia.training.benchmark import ReplayEvaluator, rank_models, render
+from inertia.training.casimir_policy import POLICY, publish
 from inertia.training.dataset import Dataset, pool_frame, replay
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRegistry
@@ -78,6 +82,47 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(record.manifest_sha256, self.dataset.manifest_sha256)
         self.assertEqual(record.metrics["frames"], 4)
 
+    def test_benchmarks_pinned_external_policy_without_replacing_factory_imports(self):
+        checkout = self.root / "checkout"
+        package = checkout / "inertia"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (checkout / "driver.py").write_text("from inertia.external import Drive\n")
+        (package / "external.py").write_text(
+            "from simulation.grand_prix.policy import Action\n"
+            "class Drive:\n"
+            "    def load(self, weights):\n"
+            "        self.speed = float((weights / 'driver_config.json').read_text())\n"
+            "        self.config = {'practice_probe': 1.0}\n"
+            "    def drive(self, observation):\n"
+            "        if observation.phase == 'practice' and self.config['practice_probe']:\n"
+            "            raise AssertionError('replay ran the camera probe')\n"
+            "        return Action(0.0, self.speed)\n"
+            "    def choose_starting_tyre(self, info): return 'soft'\n"
+        )
+        weights = self.root / "weights"
+        weights.mkdir()
+        (weights / "driver_config.json").write_text("2.0")
+        pin = {"driver_config.json": sha256(b"2.0").hexdigest()}
+        original = sys.modules["inertia"]
+        with (
+            patch("inertia.training.casimir_policy._check_checkout") as check,
+            patch("inertia.training.casimir_policy.WEIGHTS_SHA256", pin),
+        ):
+            record = publish(checkout, weights, self.models)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                (weights / "driver_config.json").write_text("3.0")
+                publish(checkout, weights, self.models)
+            specs = registry(["inertia.training.casimir_policy"])
+            driver = specs[POLICY].driver()
+            driver.load(self.models.path(POLICY, record.version) / "weights")
+            self.assertEqual(driver.choose_starting_tyre({}), "soft")
+            rows, missing = rank_models(specs, self.models, ReplayEvaluator(self.dataset.test), policies=[POLICY])
+        self.assertGreater(check.call_count, 2)
+        self.assertEqual([(row.policy, row.version) for row in rows], [(POLICY, record.version)])
+        self.assertEqual(missing, [])
+        self.assertIs(sys.modules["inertia"], original)
+
     def test_replay_resets_driver_between_independent_poses(self):
         shard = self.dataset.test[0]
         arrays = shard.load()
@@ -130,3 +175,42 @@ class FactoryTest(unittest.TestCase):
         rows, missing = rank_models({"mean": specs["mean"]}, self.models, evaluator, policies=["mean"])
         self.assertEqual([row.policy for row in rows], ["mean"])
         self.assertEqual(missing, [])
+
+    def test_benchmark_includes_both_classical_planner_presets(self):
+        specs = registry(["inertia.training.cv_planner_policy"])
+        presets = {"cv-planner-untuned": PlannerParams(), "cv-planner-tuned": DEFAULT_PARAMS}
+        for name, params in presets.items():
+            record = train_model(specs[name], self.dataset, self.models)
+            artifact = self.models.path(name, record.version) / "weights" / "planner.json"
+            self.assertEqual(json.loads(artifact.read_text()), asdict(params))
+        for name in ("mean", "speed-linear"):
+            train_model(specs[name], self.dataset, self.models)
+        rows, missing = rank_models(specs, self.models, ReplayEvaluator(self.dataset.test))
+        self.assertEqual(missing, [])
+        self.assertCountEqual([row.policy for row in rows], [*presets, "mean", "speed-linear"])
+        for row in rows:
+            self.assertEqual(row.evaluation.metrics["frames"], 4)
+
+    def test_benchmark_accepts_all_policy_plugins_in_one_registry(self):
+        specs = registry(
+            [
+                "inertia.training.cv_planner_policy",
+                "inertia.training.e2e_factory",
+                "inertia.training.learned_plugin",
+                "inertia.training.lap_memory_plugin",
+            ]
+        )
+        self.assertCountEqual(
+            specs,
+            [
+                "mean",
+                "speed-linear",
+                "cv-planner-untuned",
+                "cv-planner-tuned",
+                "e2e-imitation",
+                "learned-perception",
+                "lap-memory",
+            ],
+        )
+        for spec in specs.values():
+            self.assertTrue(callable(spec.driver().drive))

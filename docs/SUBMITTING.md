@@ -14,8 +14,8 @@ repo must never be gated. Later pushes don't change a submitted entry.
 ## Weights
 
 - The weights repo holds only what `load(weights_dir)` reads, at its root.
-  The driver needs `inertia.weights.npz` and reads an optional `driver_config.json`
-  (see [DRIVER.md](DRIVER.md#weights)).
+  The required files depend on the [selected policy](DRIVER.md#select-a-policy);
+  the tuned classical fallback needs no weights.
 - Upload one Hugging Face commit per trained model:
   `uvx --from huggingface_hub hf upload brooom/inertia-weights <folder> . --commit-message "<message>"`.
 - The commit message names the experiment and the GitHub SHA the weights were

@@ -43,6 +43,8 @@ explicit = true
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Preserve historical experiment scripts as run.
+extend-exclude = ["eval"]
 
 [tool.ruff.lint]
 select = [

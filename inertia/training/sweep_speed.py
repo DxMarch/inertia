@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from inertia.training.paths import REPO, WORK
+from inertia.training.run_laps import CNN_ENTRY_POINT
 
 
 def main() -> None:
@@ -34,7 +35,17 @@ def main() -> None:
         wdir.mkdir(parents=True, exist_ok=True)
         shutil.copy(args.base / "inertia.weights.npz", wdir)
         (wdir / "driver_config.json").write_text(json.dumps({**base_cfg, "speed_gain": gain, "speed_cap": args.cap}))
-        cmd = [sys.executable, "-m", "inertia.training.run_laps", "--run-key", key, "--weights", str(wdir)]
+        cmd = [
+            sys.executable,
+            "-m",
+            "inertia.training.run_laps",
+            "--run-key",
+            key,
+            "--weights",
+            str(wdir),
+            "--entry-point",
+            CNN_ENTRY_POINT,
+        ]
         cmd += ["--seeds", *map(str, args.seeds)]
         if args.tracks:
             cmd += ["--tracks", *args.tracks]

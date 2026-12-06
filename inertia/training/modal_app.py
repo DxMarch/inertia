@@ -7,11 +7,15 @@ from tempfile import TemporaryDirectory
 import modal
 from modal.types import FileEntryType
 
+from inertia.perception.learned import CHECKPOINT
 from inertia.training.benchmark import ReplayEvaluator, Result, rank_models
 from inertia.training.dataset import Dataset
 from inertia.training.factory import train_model
 from inertia.training.model_registry import ModelRecord, ModelRegistry, path_component
 from inertia.training.policies import registry
+from inertia.training.race_benchmark import RaceJob as PinnedRaceJob
+from inertia.training.race_benchmark import RaceResult as PinnedRaceResult
+from inertia.training.race_benchmark import run_registered_race as run_pinned_race
 from inertia.training.races import RaceJob, RaceResult, run_registered_race
 from inertia.training.solo import LapJob, LapResult, run_registered_lap
 
@@ -28,15 +32,44 @@ image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git")
     .uv_sync(str(Path(__file__).resolve().parents[2]), groups=["dev", "train"])
-    .add_local_python_source("inertia")
+    .add_local_python_source("inertia", ignore=[])
 )
 
 
 @app.function(image=image, volumes=volumes, timeout=3 * 3600, memory=16384, cpu=4)
-def train_remote(policy: str, plugins: list[str], seed: int) -> ModelRecord:
+def train_remote(
+    policy: str,
+    plugins: list[str],
+    seed: int,
+    resume_actor: bytes | None = None,
+    learned_base_checkpoint: bytes | None = None,
+) -> ModelRecord:
     dataset_volume.reload()
     model_volume.reload()
-    record = train_model(registry(plugins)[policy], Dataset.open(dataset_root), ModelRegistry(model_root), seed)
+    with TemporaryDirectory() as temp:
+        source = None
+        if resume_actor is not None:
+            source = Path(temp) / "actor.pt"
+            source.write_bytes(resume_actor)
+        learned_base = None
+        if policy == "learned-residual-ppo":
+            from inertia.training.learned_ppo import BASE_VERSION
+
+            if learned_base_checkpoint is not None:
+                learned_base = Path(temp) / CHECKPOINT
+                learned_base.write_bytes(learned_base_checkpoint)
+            else:
+                learned_base = model_root / "learned-perception" / BASE_VERSION / "weights" / CHECKPOINT
+                if not learned_base.is_file():
+                    raise FileNotFoundError(f"missing {learned_base}; pass --learned-base with the PR #17 checkpoint")
+        record = train_model(
+            registry(plugins)[policy],
+            Dataset.open(dataset_root),
+            ModelRegistry(model_root),
+            seed,
+            resume_actor=source,
+            learned_base=learned_base,
+        )
     model_volume.commit()
     return record
 
@@ -63,6 +96,12 @@ def lap_remote(job: LapJob, plugins: list[str], cutoff_s: float) -> LapResult:
 def race_remote(job: RaceJob, plugins: list[str]) -> RaceResult:
     model_volume.reload()
     return run_registered_race(job, registry(plugins), ModelRegistry(model_root))
+
+
+@app.function(image=image, volumes={str(model_root): model_volume}, timeout=1800, memory=8192, cpu=2)
+def pinned_race_remote(job: PinnedRaceJob, plugins: list[str], cutoff_s: float) -> PinnedRaceResult:
+    model_volume.reload()
+    return run_pinned_race(job, registry(plugins), ModelRegistry(model_root), cutoff_s)
 
 
 def list_remote() -> list[ModelRecord]:

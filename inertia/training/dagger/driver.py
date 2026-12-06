@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from inertia.driver import Driver
+from inertia.policy.cnn_driver import Driver
 from inertia.strategy.traffic import TrafficLayer
 
 

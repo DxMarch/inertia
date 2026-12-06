@@ -1,0 +1,12 @@
+{
+  "track": "Hockenheim",
+  "width_scale": 0.155,
+  "default": {
+    "bands_m": {
+      "asphalt": 2,
+      "grass": 10
+    },
+    "barrier": "armco"
+  },
+  "sections": []
+}
