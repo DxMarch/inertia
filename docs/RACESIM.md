@@ -18,31 +18,66 @@ track-limit strikes, action latency and missed deadlines) and exits zero only wh
 finishes and served a valid pit stop. Code: `inertia/racesim/` (development only, like
 `inertia/training/`; race-time code must never import it).
 
+Driving is exactly `gp-sim`'s ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim)):
+the same F1TENTH single-track model, RK4 at 0.01 s, 20 Hz control, 8 m/s cap, run-off
+surfaces and track-limit test. Everything below is added on top.
+
 | | `gp-sim lap` | `inertia.racesim` |
 | --- | --- | --- |
-| Camera | CPU renderer, 160×120, kerbs, bright grass | 320×240 Godot-style view, matched to the dataset's Godot frames |
-| Cars | Ours only | Ours plus noisy scripted cars or copies of any driver, drawn in the camera |
+| Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
+| Cars | Ours only | Ours plus bots at four difficulties or copies of any driver, drawn in the camera |
 | Radar | All slots invalid | 4 nearest cars, with the fields in [DRIVER.md](DRIVER.md) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
-| Racing effects | None | Slipstream, dirty air, contact damage |
-| Latency | None | p50, p99 and max per action; optional `--deadline-ms` drops slow actions |
+| Race rules | Track limits per lap | 5 strikes (track limits and contacts) = black flag; first step over 50 ms retires the car |
+| Racing effects | None | Slipstream, dirty air, contact damage, retired cars left on track (`--keep-retired`) |
+| Latency | None | p50, p99, max, steps over 25 ms (target) and over 50 ms (race limit) |
 
 ## Camera
 
-Matched by eye to Godot frames from every circuit's `corner` and `race_godot` shards:
-blue sky gradient with an occasional sun glow, flat single-colour ground (tan, olive or
-green), mottled grey-to-mauve tarmac, thin white edge lines, no kerbs, and coloured
-open-wheel cars. Each race samples a random look (`--fixed-look` turns this off), since
-the ground and tarmac colours vary by circuit and within a lap. It renders in about 6 ms.
+Matched to the server's 3D Godot scene (GP1 replay and portal screenshots): dark uniform
+tarmac, white edge lines, red and white kerbs, speckled gravel, concrete and asphalt run-off
+and barriers from the map's runoff profiles, green grass, hills and a cloudy sky.
 
-## Opponents
+- `--renderer godot` renders with Godot 4 itself (`inertia/racesim/godot/`): the circuit is
+  built from the public map and drawn by a render server over a local socket. It needs a
+  Godot 4 binary (`INERTIA_GODOT`, `godot` on `PATH` or `~/godot/Godot_v4*`) and runs on CPU
+  through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
+  starts under `xvfb-run`.
+- The default NumPy renderer approximates the same look in about 25 ms. `Look.dataset()`
+  keeps the flatter look of the garage dataset's Godot frames.
 
-Scripted cars follow the centreline at a random lateral offset with their own top speed
-(`--opponent-speeds`, default 4.6, 4.8 and 5.0 m/s) and a grip-limited speed profile, and
-pit once onto a different compound. Noise makes them imperfect: steering jitter, a slowly
-wandering line, ±3% pace from lap to lap and about one mistake every three laps (a lock-up
-or running wide). `--no-opponent-noise` turns it off. With `--opponent-policy` every
-opponent is a separate instance of that driver, with its own camera and observations.
+## Race rules
+
+As reported by the organizers after GP1:
+
+- **Strikes:** every track-limit excursion (all four wheels past the white line), every new
+  car contact and every wall hit is a strike. `--max-strikes` (default 5) black-flags the car.
+- **Deadline:** with `--deadline-ms 50`, the first action over the limit retires the car.
+  Local timing isn't the race's hardware, so it is off by default; the summary always counts
+  steps over 25 ms (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
+- **Retired cars:** cleared from the track by default; `--keep-retired` leaves them parked
+  where they stopped as obstacles, as in the GP1 rerun.
+
+## Bots
+
+`--difficulty easy|medium|hard|expert` (default medium) sets every scripted car's skill:
+
+| | Line | Top speed | Corner grip | Noise | Traffic |
+| --- | --- | --- | --- | --- | --- |
+| easy | centreline | 4.2 m/s | 3 m/s² | high, frequent mistakes | follows |
+| medium | halfway to the racing line | 5.0 m/s | 4 m/s² | moderate | follows, passes |
+| hard | racing line inside the white lines | 6.0 m/s | 5 m/s² | low | follows, passes, defends |
+| expert | racing line using the kerbs (two wheels over) | 7.0 m/s | 6 m/s² | very low | follows, passes, defends |
+
+The racing line is a minimum-curvature line over the track width (an elastic band smoothed
+inside the edges, out to the first kerb band for expert). In traffic a bot brakes to keep a
+speed-dependent gap to the car ahead, steps out to the side with more room on straights to
+pass, leaves a car's width to a car alongside, and drifts to the inside of the next corner
+when a faster car is close behind. Each bot pits once when tyre wear and the compound model
+say so, inside the pit window. Noise adds steering jitter, a wandering line, lap-to-lap pace
+changes and occasional mistakes (a lock-up or running wide); `--no-opponent-noise` turns it
+off. With `--opponent-policy` every opponent is a separate instance of that driver, with its
+own camera and observations.
 
 ## Latency on an H100
 
@@ -66,7 +101,5 @@ against practice telemetry:
 - A pit request is served when the car next crosses the start line inside the pit window.
   The car is parked for `pit_loss_s` (6 s) instead of driving the pit lane.
   `pit_status` is `none`, `requested` or `in_pit`; the real values are unknown.
-- Opponents follow an offset centreline with a grip-limited speed profile (4.6–5.0 m/s)
-  and pit once on medium or hard.
-- Contact between cars adds 5% damage and halves the rear car's speed; a wall hit adds 20%.
-  The organizers' damage model is unknown.
+- Contact between cars adds 5% damage, slows the rear car to 90% of the front car's speed and
+  pushes overlapping cars apart; a wall hit adds 20%. The organizers' damage model is unknown.

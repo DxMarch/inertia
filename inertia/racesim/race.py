@@ -38,6 +38,7 @@ from inertia.racesim.track import RaceTrack
 from inertia.strategy.tyre_strategy import DEFAULT_COMPOUND_SPECS, _grip_at_wear, choose_pit_compound
 
 WEAR_PER_M = 0.00022 * 1.35
+MAX_STOPS = 2  # SUBMISSION.md: one or two stops are permitted
 PHYSICS_DT, CONTROL_HZ = 0.01, 20.0
 
 
@@ -59,6 +60,7 @@ class RaceConfig:
     keep_retired: bool = False  # retired cars stay on track as obstacles (as in the GP1 rerun)
     cutoff_s: float | None = None
     random_look: bool = True
+    spectate: bool = False  # keep racing the other cars after ours finishes or retires (for clips)
     renderer: str = "numpy"  # "numpy" (fast approximation) or "godot" (the server's engine)
     wear_scale: float = 1.0  # multiplies wear; >1 shortens a test race's tyre life
     opponent_noise: bool = True
@@ -299,7 +301,8 @@ def run_race(
                 if car.finished_at is None and car.travelled >= config.laps * length:
                     car.finished_at = t + PHYSICS_DT
                     leader_done = leader_done or car.finished_at
-            if cars[ego].finished_at is not None or cars[ego].retired:
+            ego_done = cars[ego].finished_at is not None or cars[ego].retired
+            if ego_done and not (config.spectate and any(_on_track(c) and c.finished_at is None for c in cars)):
                 break
             if leader_done is not None and t - leader_done > 60:
                 break
@@ -440,7 +443,7 @@ def _advance(car: Car, pose: np.ndarray, agent, track: RaceTrack, config: RaceCo
     window = (
         config.pit_window[0] <= lap - 1 <= config.pit_window[1] or config.pit_window[0] <= lap <= config.pit_window[1]
     )
-    if crossed and car.pit_requested and window and car.travelled < config.laps * length:
+    if crossed and car.pit_requested and window and car.stops < MAX_STOPS and car.travelled < config.laps * length:
         car.pit_until = now + config.pit_loss_s
         car.compound = car.pit_compound or car.compound
         car.compounds_used.append(car.compound)

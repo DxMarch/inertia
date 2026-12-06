@@ -169,7 +169,8 @@ class Expert:
         g = self.track.geometry
         right, left = g.width_at(station)
         ahead = [t for t in traffic if 0 < t.gap_m < 12]
-        in_path = [t for t in ahead if abs(t.lateral_m - (lateral + self.pass_side)) < 0.36]
+        planned = self._offset(station) + self.pass_side
+        in_path = [t for t in ahead if min(abs(t.lateral_m - lateral), abs(t.lateral_m - planned)) < 0.38]
         if in_path:
             car = min(in_path, key=lambda t: t.gap_m)
             gap = car.gap_m - 0.58
@@ -177,6 +178,8 @@ class Expert:
             # brake so we can match its speed before closing the gap (v² = u² + 2 a d)
             limit = math.sqrt(max(0.0, car.speed**2 + 2 * self.skill.braking * 0.6 * max(0.0, gap - safe)))
             target = min(target, max(0.3, limit))
+            if gap < 0.2:  # nearly touching: drop below its speed straight away
+                target = min(target, 0.8 * car.speed)
             straight = self._turn_sign(station, 4.0) == 0
             if self.skill.overtake and gap < 3 and car.speed < self.skill.max_speed * self.pace - 0.2 and straight:
                 room_left = left - car.lateral_m
