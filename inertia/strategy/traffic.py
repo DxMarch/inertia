@@ -13,48 +13,52 @@ What it does:
 """
 
 import math
+from collections.abc import Mapping
+from typing import Any
 
-DEFAULTS = {
-    "traffic": True,
-    "traffic_range_m": 20.0,        # ignore cars further ahead than this
-    "traffic_headway_s": 0.45,      # following time gap (bumper to bumper)
-    "traffic_gap_lengths": 0.6,     # standstill gap, in car lengths
-    "traffic_brake_mps2": 4.0,      # deceleration we plan with (well under the car's limit)
-    "traffic_corridor": 1.6,        # in-path if |lateral offset from our path| < corridor * car width
-    "traffic_min_speed": 0.3,       # never command less than this because of traffic
-    "overtake_bias": 0.0,           # rad of steering bias away from a blocking car (0 = off)
+from simulation.grand_prix.policy import Observation
+
+DEFAULTS: dict[str, float] = {
+    "traffic": 1.0,  # 1 = on, 0 = off (JSON true/false also work)
+    "traffic_range_m": 20.0,  # ignore cars further ahead than this
+    "traffic_headway_s": 0.45,  # following time gap (bumper to bumper)
+    "traffic_gap_lengths": 0.6,  # standstill gap, in car lengths
+    "traffic_brake_mps2": 4.0,  # deceleration we plan with (well under the car's limit)
+    "traffic_corridor": 1.6,  # in-path if |lateral offset from our path| < corridor * car width
+    "traffic_min_speed": 0.3,  # never command less than this because of traffic
+    "overtake_bias": 0.0,  # rad of steering bias away from a blocking car (0 = off)
     "overtake_range_m": 6.0,
 }
 
 _DEFAULT_LENGTH, _DEFAULT_WIDTH = 0.58, 0.31  # F1TENTH chassis, used if the radar omits dimensions
 
 
-def _get(reading, name, default=0.0):
+def _get(reading: Any, name: str, default: float = 0.0) -> float:
     value = getattr(reading, name, None)
     if value is None and isinstance(reading, dict):
         value = reading.get(name)
     try:
-        value = float(value)
+        number = float(value)  # type: ignore[arg-type]  # None and junk land in the except
     except (TypeError, ValueError):
         return default
-    return value if math.isfinite(value) else default
+    return number if math.isfinite(number) else default
 
 
 class TrafficLayer:
-    def __init__(self, config: dict):
-        self.cfg = {key: config.get(key, value) for key, value in DEFAULTS.items()}
-        self.prev_gap = None
-        self.prev_tick = None
+    def __init__(self, config: Mapping[str, float]) -> None:
+        self.cfg = {key: float(config.get(key, value)) for key, value in DEFAULTS.items()}
+        self.prev_gap: float | None = None
+        self.prev_tick: int | None = None
         self.closing_est = 0.0
-        self.last = {}
+        self.last: dict[str, float] = {}
 
-    def apply(self, steer: float, speed: float, observation) -> tuple[float, float]:
+    def apply(self, steer: float, speed: float, observation: Observation) -> tuple[float, float]:
         cfg = self.cfg
         self.last = {}
         if not cfg["traffic"]:
             return steer, speed
         ego_speed = max(0.0, float(observation.speed_mps))
-        blocker = None
+        blocker: tuple[float, float, float, float, float] | None = None
         for reading in getattr(observation, "opponents", ()) or ():
             valid = getattr(reading, "valid", None)
             if valid is None and isinstance(reading, dict):

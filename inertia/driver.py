@@ -7,6 +7,8 @@ rate limit), its speed is scaled by `speed_gain` and by grip, then clamped to
 overrides those settings. A non-finite prediction holds the last steering at
 `lost_speed` for that step.
 
+The radar traffic layer (`inertia.strategy.traffic`) then caps the speed behind a car in
+our path; its `traffic*` and `overtake*` keys can also be set in `driver_config.json`.
 The rule-based tyre strategy chooses the starting compound and pit stops. Once a
 stop is requested we keep requesting it until the mandatory stop is served.
 """
@@ -20,6 +22,8 @@ from typing import Any
 from simulation.grand_prix.policy import Action, Observation
 
 from inertia.policy.cnn import LearnedPolicy
+from inertia.strategy.traffic import DEFAULTS as TRAFFIC_DEFAULTS
+from inertia.strategy.traffic import TrafficLayer
 from inertia.strategy.tyre_strategy import choose_starting_tyre, recommend_pit_action
 
 CONFIG_FILE = "driver_config.json"
@@ -30,6 +34,7 @@ DEFAULT_CONFIG: dict[str, float] = {
     "steer_ema": 0.5,  # weight of the new steering value in an EMA
     "steer_rate": 0.25,  # max steering change per step, rad
     "speed_gain": 1.0,  # multiplier on the predicted speed, before grip scaling and the cap
+    **TRAFFIC_DEFAULTS,
 }
 
 
@@ -37,6 +42,7 @@ class Driver:
     def __init__(self) -> None:
         self.config = dict(DEFAULT_CONFIG)
         self.policy: LearnedPolicy | None = None
+        self.traffic = TrafficLayer(self.config)
         self.last_steer = 0.0
         self.track_length_m = 400.0
         self.pit_compound: str | None = None
@@ -57,6 +63,7 @@ class Driver:
                 raise ValueError(f"unknown {CONFIG_FILE} keys: {sorted(unknown)}")
             self.config.update({key: float(value) for key, value in overrides.items()})
         self.policy = LearnedPolicy(weights_dir)  # warms itself up
+        self.traffic = TrafficLayer(self.config)
         self.last_steer = 0.0
         self.pit_compound = None
 
@@ -66,6 +73,9 @@ class Driver:
 
     def drive(self, observation: Observation) -> Action:
         steer, speed = self._controls(observation)
+        # Traffic last: it may slow below lost_speed (down to traffic_min_speed) to avoid a car.
+        steer, speed = self.traffic.apply(steer, speed, observation)
+        steer = min(max(steer, -MAX_STEER_RAD), MAX_STEER_RAD)
         pit_request, pit_compound = self._pit(observation)
         return Action(steer, speed, pit_request, pit_compound)
 

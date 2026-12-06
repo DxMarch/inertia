@@ -43,7 +43,7 @@ class DriverTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def load(self, **config: float) -> Driver:
+    def load(self, **config: object) -> Driver:
         if config:
             (self.dir / CONFIG_FILE).write_text(json.dumps(config))
         driver = Driver()
@@ -87,6 +87,12 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(again.pit_compound, first.pit_compound)
         served = driver.drive(race_observation(lap=9, wear=0.0, stop_served=True, compound=first.pit_compound))
         self.assertFalse(served.pit_request)
+
+    def test_loads_round_configs_with_traffic_keys(self):
+        # driver_config.json of d0-all (crawall/inertia@3046d61).
+        driver = self.load(speed_cap=8.0, lost_speed=1.5, policy="learned", steer_ema=0.8, speed_gain=1.0, traffic=True)
+        self.assertEqual(driver.traffic.cfg["traffic"], 1.0)
+        self.assertEqual(driver.config["steer_ema"], 0.8)
 
     def test_rejects_missing_weights_and_bad_config(self):
         with self.assertRaises(FileNotFoundError):
