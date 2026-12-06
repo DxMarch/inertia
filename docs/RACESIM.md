@@ -1,6 +1,6 @@
 # Race simulator
 
-A local race that looks and behaves more like the competition than `gp-sim lap`:
+A local race that looks and behaves more like the competition than a solo practice lap:
 
 ```sh
 uv run python -m inertia.racesim --track spa --policy . [--weights-dir <weights folder>] \
@@ -18,11 +18,11 @@ track-limit strikes, action latency and missed deadlines) and exits zero only wh
 finishes and served a valid pit stop. Code: `inertia/racesim/` (development only, like
 `inertia/training/`; race-time code must never import it).
 
-Driving is exactly `gp-sim`'s ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim)):
+Driving is exactly that of `inertia/racesim/base/`, our copy of the organizers' public practice simulator ([cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim) at `e91c1b4`):
 the same F1TENTH single-track model, RK4 at 0.01 s, 20 Hz control, 8 m/s cap, run-off
 surfaces and track-limit test. Everything below is added on top.
 
-| | `gp-sim lap` | `inertia.racesim` |
+| | Solo lap (`inertia.racesim.base lap`) | `inertia.racesim` |
 | --- | --- | --- |
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
 | Cars | Ours only | Ours plus noisy scripted cars or copies of any driver, drawn in the camera |

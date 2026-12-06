@@ -15,7 +15,7 @@ This project uses [uv](https://docs.astral.sh/uv/). From the repository root:
 ```sh
 uv sync                    # Python 3.12, numpy, plus ruff, mypy and Modal (dev group)
 uv sync --group train      # also install PyTorch 2.6.0 for training (CUDA 12.4 wheels on Linux)
-uv run gp-sim lap --track spielberg --policy .
+uv run python -m inertia.racesim.base lap --track spielberg --policy .
 ```
 
 The last command drives one solo lap of our `driver:Drive` in the local
@@ -64,13 +64,15 @@ dependencies must already exist in the official image (Python 3.12, PyTorch
 
 ## Local simulator
 
-The organizers' public simulator (`cognition-grand-prix-sim`, pinned in the
-`dev` group) provides `simulation.grand_prix.*` locally and runs solo laps on
-the four public circuits:
+The organizers publish a solo practice simulator,
+[cognition-grand-prix-sim](https://github.com/Zakee47/cognition-grand-prix-sim). We no longer
+depend on it: `inertia/racesim/base/` is our copy of it (commit `e91c1b4`, with its MIT, GPL-3.0
+and LGPL-3.0 licences in `licenses/`), and `inertia.racesim` builds our own race simulator on
+it. Solo laps on the four public circuits:
 
 ```sh
-uv run gp-sim lap --track spielberg --policy . --weights-dir <weights folder>
-uv run gp-sim lap --track spa --policy . --entry-point inertia.perception.cv_planner:Driver
+uv run python -m inertia.racesim.base lap --track spielberg --policy . --weights-dir <weights folder>
+uv run python -m inertia.racesim.base lap --track spa --policy . --entry-point inertia.perception.cv_planner:Driver
 ```
 
 It prints a JSON summary and exits zero only on a valid lap. Differences from
@@ -81,10 +83,12 @@ the competition:
   320×240; we average Godot frames down 2× so the model input is always 160×120.
 - No pit stops, tyres or opponents; solo laps only.
 - Local lap times are not competition results.
-- For races with opponents, pits, tyres and a Godot-style camera, use
+- For races with opponents, pits, tyres and the Godot camera, use
   `uv run python -m inertia.racesim` (see [RACESIM.md](docs/RACESIM.md)). Portal practice is still the
   official check before each lock.
 
-The full simulator stays private because it holds the hidden tracks. Never add a folder named
-`simulation/` at the repo root: it would shadow the real package on the
-official servers.
+The organizers' full race simulator stays private because it holds the hidden tracks. The race
+runner provides its `simulation.grand_prix.policy`; race-time code imports the policy types
+from `inertia.contract`, which uses that module when it exists and our copy otherwise. Never add
+a folder named `simulation/` at the repo root: it would shadow the real package on the official
+servers.

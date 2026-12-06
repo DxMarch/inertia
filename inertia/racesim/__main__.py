@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 import cv2
-from simulation.grand_prix.circuits import EVENT_TRACKS, track_name
 
+from inertia.racesim.base.circuits import EVENT_TRACKS, track_name
 from inertia.racesim.policies import load_policy
 from inertia.racesim.race import RaceConfig, run_race
 

@@ -1,7 +1,6 @@
 import unittest
 
-from simulation.grand_prix.policy import Action, Observation
-
+from inertia.contract import Action, Observation
 from inertia.racesim.race import RaceConfig, run_race
 
 
