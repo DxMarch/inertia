@@ -77,6 +77,12 @@ class LearnedPPOTest(unittest.TestCase):
         self.assertEqual({c.track.casefold() for c in configs}, {"spielberg", "spa", "silverstone"})
         self.assertEqual(len({(c.track, c.seed) for c in configs}), 9)
         self.assertTrue(all(c.opponents == 3 and not c.random_look and c.pit_window == (2, 2) for c in configs))
+        self.assertTrue(all(c.start_light_count > 0 for c in configs))
+
+    def test_ppo_rollouts_start_at_lights_out(self):
+        from inertia.training.learned_ppo import _rollout_config
+
+        self.assertEqual(_rollout_config("Spa", 100).start_light_count, 0)
 
     def test_missing_residual_uses_unmodified_teacher_action(self):
         from inertia.perception.learned_residual import Driver, LearnedDriver

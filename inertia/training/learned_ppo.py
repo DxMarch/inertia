@@ -74,6 +74,12 @@ def _race_config(track: str, seed: int) -> RaceConfig:
     )
 
 
+def _rollout_config(track: str, seed: int) -> RaceConfig:
+    config = _race_config(track, seed)
+    config.start_light_count = 0
+    return config
+
+
 def _evaluate(trial: Trial) -> dict[str, Any]:
     weights, track, seed, residual = trial
     driver = Driver() if residual else BaseDriver()
@@ -131,7 +137,7 @@ def train_learned_residual(shards: tuple[Shard, ...], weights_dir: Path, *, seed
         for index in range(CHECKPOINT_UPDATES[-1]):
             update = index + 1
             track = VALIDATION_TRACKS[index % len(VALIDATION_TRACKS)]
-            config = _race_config(track, seed + 100 + index)
+            config = _rollout_config(track, seed + 100 + index)
             episode = Episode(config.grid_slot)
             base = BaseDriver()
             base.load(weights_dir)
