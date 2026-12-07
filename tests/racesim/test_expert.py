@@ -1,7 +1,9 @@
 import math
 import unittest
 
-from inertia.racesim.expert import BOT_SKILL, Expert, Traffic, with_noise
+import numpy as np
+
+from inertia.racesim.expert import BOT_SKILL, Expert, Traffic, racing_line, speed_profile, with_noise
 from inertia.racesim.track import RaceTrack
 
 
@@ -23,6 +25,11 @@ class ExpertTest(unittest.TestCase):
         self.assertGreater(len(steers), 1)
         self.assertTrue(all(math.isfinite(s) and abs(s) <= 0.42 for s in steers))
 
+    def test_bots_differ_a_little_in_pace(self):
+        tops = [Expert(self.track, BOT_SKILL, seed=seed).max_speed for seed in range(8)]
+        self.assertGreater(len({round(top, 3) for top in tops}), 4)
+        self.assertTrue(all(abs(top / BOT_SKILL.max_speed - 1) <= 0.07 for top in tops))
+
     def test_recovers_slowly_after_a_spin_and_rejoins(self):
         g = self.track.geometry
         expert = Expert(self.track, with_noise(BOT_SKILL, False))
@@ -30,9 +37,18 @@ class ExpertTest(unittest.TestCase):
         steer, speed = expert.control(x, y, yaw + math.pi, 0.5, 10.0, lateral=-1.2)
         self.assertTrue(expert.recovering)
         self.assertLessEqual(speed, 1.5)
-        x, y, yaw = g.point_at(12.0, 0.0)
-        expert.control(x, y, yaw, 1.5, 12.0, lateral=0.0)
+        line = racing_line(self.track)
+        i = line.index(12.0, *g.point_at(12.0)[:2], self.track.length_m)
+        expert.control(*line.xy[i], line.heading[i], 1.5, 12.0, lateral=float(line.lateral[i]))
         self.assertFalse(expert.recovering)
+
+    def test_turning_in_hard_is_not_a_spin(self):
+        g = self.track.geometry
+        expert = Expert(self.track, with_noise(BOT_SKILL, False))
+        x, y, yaw = g.point_at(10.0)
+        _, speed = expert.control(x, y, yaw + 1.4, 3.0, 10.0)
+        self.assertFalse(expert.recovering)
+        self.assertGreater(speed, 1.5)
 
     def test_passes_on_the_side_with_room(self):
         g = self.track.geometry
@@ -43,19 +59,44 @@ class ExpertTest(unittest.TestCase):
         expert.control(x, y, yaw, 3.0, 10.0, traffic=[car], lateral=car.lateral_m + 0.05)
         self.assertEqual(expert.pass_dir, -1.0)
 
+    def test_follows_a_slower_car_it_cannot_pass_without_stopping(self):
+        g = self.track.geometry
+        expert = Expert(self.track, with_noise(BOT_SKILL, False))
+        x, y, yaw = g.point_at(10.0)
+        cars = [Traffic(1.5, -0.5, 2.0), Traffic(1.5, 0.0, 2.0), Traffic(1.5, 0.5, 2.0)]  # a wall of cars
+        _, speed = expert.control(x, y, yaw, 4.0, 10.0, traffic=cars)
+        self.assertEqual(expert.pass_dir, 0.0)
+        self.assertLess(speed, 4.0)
+        self.assertGreater(speed, 1.0)
+
     def test_never_steers_into_a_car_alongside(self):
         g = self.track.geometry
         expert = Expert(self.track, with_noise(BOT_SKILL, False))
         x, y, yaw = g.point_at(10.0, -0.3)
+        line = racing_line(self.track)
+        on_line = float(line.lateral[line.index(10.0, x, y, self.track.length_m)])
         for _ in range(20):  # a car level with us, just to our left
             expert.control(x, y, yaw, 3.0, 10.0, traffic=[Traffic(0.1, 0.0, 3.0)], lateral=-0.3)
-            self.assertLessEqual(expert._offset(10.0) + expert.shift, -0.45 + 1e-9)
+            self.assertLessEqual(on_line + expert.shift, -0.3 + 1e-6)  # no road to move away, so it holds
 
-    def test_racing_line_uses_the_track_width(self):
-        expert = Expert(self.track, with_noise(BOT_SKILL, False))
-        right, left = self.track.geometry.width_at(0.0)
-        self.assertGreater(float(abs(expert.line).max()), 0.5 * min(right, left))
-        self.assertTrue(all(abs(a) < max(right, left) for a in expert.line))
+    def test_racing_line_goes_wide_before_a_corner_and_stays_on_the_road(self):
+        g, line = self.track.geometry, racing_line(self.track)
+        corner = int(np.argmax(np.abs(line.curvature)))
+        side = float(np.sign(line.curvature[corner]))  # + = a left-hander
+        before = (corner - np.arange(40, 120)) % len(line.xy)  # 4 to 12 m before the apex
+        self.assertGreater(side * float(line.lateral[corner]), 0.3)  # the apex is on the inside
+        self.assertLess(float((side * line.lateral[before]).min()), -0.3)  # the entry is on the outside
+        for i in range(0, len(line.xy), 10):
+            right, left = g.width_at(float(line.station[i]))
+            self.assertTrue(-right + 0.2 < line.lateral[i] < left - 0.2)
+
+    def test_speed_profile_brakes_for_corners_and_never_stops(self):
+        line = racing_line(self.track)
+        profile = speed_profile(line.curvature, BOT_SKILL.max_speed, BOT_SKILL.lateral_accel, BOT_SKILL.braking)
+        self.assertGreater(float(profile.min()), 2.0)
+        self.assertLess(float(profile.min()), 0.8 * BOT_SKILL.max_speed)
+        self.assertAlmostEqual(float(profile.max()), BOT_SKILL.max_speed)
+        self.assertLessEqual(float(np.abs(np.diff(profile**2)).max()), 2 * BOT_SKILL.braking * 0.1 + 1e-6)
 
 
 if __name__ == "__main__":

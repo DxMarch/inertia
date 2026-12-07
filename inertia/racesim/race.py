@@ -305,8 +305,7 @@ def run_race(
             compound = "medium"
         else:
             skill = with_noise(BOT_SKILL, config.opponent_noise)
-            offset = float(rng.uniform(-0.3, 0.3))
-            expert = Expert(track, skill, lateral_offset_m=offset, seed=config.seed * 100 + i)
+            expert = Expert(track, skill, seed=config.seed * 100 + i)
             compound = ("medium", "hard", "soft")[opponent % 3]
         if config.qualifying_laps:
             if i == ego:
@@ -315,7 +314,7 @@ def run_race(
                 solo_policy = opponent_factory() if opponent_factory is not None else None
             solo = _make_car(0, colour, compound, solo_policy, quali_info)
             if expert is not None:
-                solo.expert = Expert(track, skill, lateral_offset_m=offset, seed=config.seed * 100 + i)
+                solo.expert = Expert(track, skill, seed=config.seed * 100 + i)
             solo.qualifying = _QualifyingLaps()
             _run_session([solo], 0, quali_config, track, look)
             qualifying.append(
@@ -430,8 +429,9 @@ def _run_session(cars, ego, config, track, look, *, on_frame=None, on_tick=None,
                     ):
                         px, py, pyaw = map(float, poses[car.index])
                         lap = car.lap(length)
+                        road = track.geometry.point_at(car.station)[2]
                         traffic = [
-                            _traffic_view(car, other, poses, float(speeds[other.index]), length)
+                            _traffic_view(car, other, poses, float(speeds[other.index]), length, road)
                             for other in cars
                             if other is not car and _on_track(other)
                         ]
@@ -831,15 +831,16 @@ def _contact_fault(
     return fault, "at_fault_contact"
 
 
-def _traffic_view(car: Car, other: Car, poses, speed: float, length: float) -> Traffic:
-    """Another car as a bot sees it. Close by it is placed in the bot's own frame, since track gaps
-    and offsets bend around a hairpin surveyed as a sharp kink."""
+def _traffic_view(car: Car, other: Car, poses, speed: float, length: float, heading: float) -> Traffic:
+    """Another car as a bot sees it. Close by it is placed along and across the road where the bot
+    is (`heading`), since track gaps and offsets bend around a hairpin surveyed as a sharp kink.
+    The bot's own yaw is not used: a car changing lane would see its rival move the other way."""
     gap = (other.travelled - car.travelled + length / 2) % length - length / 2
-    x, y, yaw = map(float, poses[car.index])
+    x, y = float(poses[car.index][0]), float(poses[car.index][1])
     dx, dy = float(poses[other.index][0]) - x, float(poses[other.index][1]) - y
     if math.hypot(dx, dy) < NEAR_TRAFFIC_M:
-        along = dx * math.cos(yaw) + dy * math.sin(yaw)
-        across = -dx * math.sin(yaw) + dy * math.cos(yaw)
+        along = dx * math.cos(heading) + dy * math.sin(heading)
+        across = -dx * math.sin(heading) + dy * math.cos(heading)
         # track order still decides who is ahead, so two cars never both wait for each other
         return Traffic(math.copysign(abs(along), gap), car.lateral + across, speed)
     return Traffic(gap, other.lateral, speed)
