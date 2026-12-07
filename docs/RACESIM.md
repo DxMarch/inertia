@@ -1,20 +1,21 @@
 # Race simulator
 
-A local race that looks and behaves more like the competition than a solo practice lap. Our car
-races alone; opponents and everything that needs them (radar, slipstream, dirty air, car
-contact, the grid) live on the [race-bots branch](https://github.com/DxMarch/inertia/tree/devin/1796536992-race-bots).
+A local race that looks and behaves more like the competition than a solo practice lap:
 
 ```sh
 uv run python -m inertia.racesim --track spa --policy . [--weights-dir <weights folder>] \
-    [--laps 3] [--video race.mp4] [--renderer godot]
+    [--laps 3] [--opponents 6] [--grid-slot 3] [--video race.mp4]
+# race copies of another driver (ours, an older checkpoint, a teacher) instead of scripted cars
+uv run python -m inertia.racesim --track spa --policy . --opponent-policy <dir> \
+    [--opponent-entry-point driver:Drive] [--opponent-weights-dir <dir>]
 # solo qualifying before the race, with the race-server deadline enabled
 uv run python -m inertia.racesim --track spielberg --policy . --qualifying-laps 1 --deadline-ms 50
 ```
 
-`--policy` can be another checkout of this repo, e.g. a `git worktree` of another branch:
-the driver imports its own `inertia` package.
+`--policy` and `--opponent-policy` can be other checkouts of this repo, e.g. a
+`git worktree` of another branch: each driver imports its own `inertia` package.
 
-It prints a JSON summary (stops, compounds, whether the race scores, damage,
+It prints a JSON summary (position, stops, compounds, whether the race scores, damage,
 track-limit strikes, action latency and missed deadlines) and exits zero only when our car
 finishes and served a valid pit stop. Code: `inertia/racesim/` (development only, like
 `inertia/training/`; race-time code must never import it).
@@ -47,7 +48,7 @@ writes the map, centreline and a default run-off file (2 m asphalt, 10 m grass, 
 | Camera | CPU renderer, 160×120 | 320×240 server-style view: Godot 4 (`--renderer godot`) or a NumPy approximation |
 | Cars | Ours only | Ours only (radar slots invalid, position 1) |
 | Tyres and pits | None | Wear, grip loss, pit window, mandatory stop and two compounds |
-| Sporting rules | Track limits per lap | Qualifying laps, track-limit time penalty and GP1 black flag |
+| Sporting rules | Track limits per lap | Qualifying laps and GP2 race penalties, black flags and retirements |
 | Damage | None | Wall hits add damage, which costs grip |
 | Latency | None | p50, p99, max, steps over 25 ms (target) and over 50 ms (race limit) |
 
@@ -68,7 +69,7 @@ docs/IDEAS.md). No buildings, grandstands or barrier walls are drawn.
   through Mesa's llvmpipe (about 70 ms a frame) or much faster on a GPU; without a display it
   starts under `xvfb-run`.
 - Cameras: the onboard camera the policy sees keeps the template's 100° horizontal FOV, 0.20 m
-  height and 8° downward pitch (320×240). `--chase-video` films our car with the replay's
+  height and 8° downward pitch (320×240). The solo simulator's `--chase-video` (not on this branch) films our car with the replay's
   broadcast chase cam, fitted to the GP1 replay on the Spielberg main straight from the road
   edges' vanishing point and the car's wheel rows and width: about 97° horizontal FOV at
   16:9, 0.32 m up, 13° down and 0.87 m behind the car. Its heading lags the car's through
@@ -91,32 +92,61 @@ qualifying budget in [DRIVER.md](DRIVER.md); a late reply ends the session local
 their validity and the best valid time. With one car there is no grid to set, and this is a
 single session, not the portal's Q1/Q2/Q3 format.
 
+## Standing start
+
+The grid has two columns, pole on the left, with 1.6 m between rows, a 0.1 m
+stagger within each row, and each column 0.4 m off centre. Pole starts 0.75 m
+behind the line. These dimensions are estimates from the GP1 replay's opening
+aerial shot.
+
+Five red lights come on one per second, then all go out together after a seeded
+0.5–1.5 s hold. The race clock starts at lights out; policies receive normal
+observations on the grid, but their actions cannot move the cars until lights
+out. `--video` shows the lights over the onboard footage without drawing them
+into policy observations. Scripted cars get separate seeded reaction delays
+of 0.15–0.35 s (at 20 Hz); policy cars get no added delay. The replay starts at
+launch, so the countdown, release timing, and pre-start policy calls are local
+approximations, not measured server behavior.
+
 ## Race rules
 
 The [participant tutorial](https://cognition-grand-prix.vercel.app/tutorial#step-format)
 says “qualifying breach invalidates lap; 3 race breaches incur a penalty.” The
-solo sim applies the GP2 rerun's race rules as follows:
+sim applies the GP2 rerun's race rules as follows:
 
 - **Time penalty:** the third track-limit excursion adds one time penalty to the
   finish time used for classification. The tutorial does not specify the sanction
   type or duration, so **5 seconds is a simulator assumption**, not a server rule.
   Change it with `--track-limit-penalty-s` or set a different threshold with
   `--track-limit-penalty-threshold` (0 disables it). Results give both raw
-  `race_time_s` and `adjusted_race_time_s`, plus `penalty_s` and individual
-  `penalties` with their tick, race time, reason and duration.
-- **Black flag:** every track-limit excursion (all four wheels past the white
-  line) and every wall hit is a strike. `--max-strikes` (default 5) black-flags the
-  car on the combined count. Results also report `track_limit_strikes` and `wall_strikes`
-  separately.
-- **Deadline:** enable the GP2 50 ms reply limit with `--deadline-ms 50`. Late actions
-  are discarded. Up to two isolated misses are allowed; two back-to-back misses
-  or a third miss retire the car as `timeout`. Local timing is off by default.
-  Results include `late_replies` and `late_reply_events` (tick, race time, measured
-  duration and limit); the summary always counts steps over 25 ms
-  (`steps_over_warn_ms`) and over 50 ms (`steps_over_50ms`).
-- **Stall:** staying below 0.25 m/s for 20 seconds of race time causes a DNF
-  (`retired_reason: "stalled"`), not a black flag. Reaching 0.25 m/s or entering a
-  server-driven pit phase resets the timer.
+  `race_time_s` and `adjusted_race_time_s`, plus `penalty_s`.
+- **Black flag:** five combined track-limit and wall strikes (`--max-strikes`, default 5)
+  or three at-fault car contacts disqualify the car. Results report the three counts separately.
+- **Contact penalty:** only the car at fault receives 5 s (`--contact-penalty-s`), and the lap
+  still counts. No penalty applies in the first 5 s of lap 1, when either car is below 0.25 m/s,
+  or when the pair has already been penalized within 5 s. The sim assigns fault to the car
+  moving more toward the other along the impact direction; when nearly tied it uses the
+  trailing car, and a symmetric incident has no fault.
+- **Deadline:** late actions are discarded. With `--deadline-ms 50`, up to two isolated
+  misses are allowed; two back-to-back misses or a third miss retire the car as `timeout`.
+  Local enforcement is off by default. Timing stats still count steps over 25 ms and 50 ms.
+- **Retirement:** below 0.25 m/s for 20 continuous seconds after lights-out causes a
+  `stalled` DNF, not a black flag. Reaching the speed threshold or entering a server-driven
+  pit phase resets the timer. Retired cars are removed from traffic and all driver cameras
+  even if the legacy `--keep-retired` flag is passed. Broadcast callbacks still receive them.
+- **Results:** the JSON summary contains each car's `contacts`, `penalties`,
+  `late_reply_events` and `retired_reason`. Event timestamps use the race clock; lights-out
+  is tick zero. The ego car's details also appear at the top level.
+
+## Opponents
+
+Scripted cars are F1-game-style bots: one skill level with a per-car spread, a
+minimum-curvature racing line, passing, defending, avoiding other cars and recovery, and a pit
+stop near their compound's wear cliff onto a compound from the tyre model. Noise makes them
+imperfect (steering jitter, a wandering line, lap-to-lap pace and occasional mistakes);
+`--no-opponent-noise` turns it off. See docs/RACE_BOTS.md.
+With `--opponent-policy` every opponent is a separate instance of that driver, with its own
+camera and observations.
 
 ## Approximations
 
@@ -150,5 +180,9 @@ against practice telemetry:
   actions are ignored. The lane is on the right, as at Silverstone and Spa, along the end of a
   straight, and is drawn in lilac. A lane that would end in a bend too tight to run inside starts
   earlier (only possible at unmeasured circuits).
+- Contact between cars matches the server's GP4 race telemetry: cars keep their speed and
+  heading and pass through each other, and each incident (the moment two cars start to overlap)
+  adds 0.0213% damage per m/s of closing speed to both cars (a 2.19 m/s hit added 0.046% wheel
+  damage on the server). Fault, penalties and strikes are judged per incident as before.
 - A wall hit adds 20% damage, and damage cuts grip by up to 30%. The organizers' damage
   model is unknown.

@@ -23,7 +23,8 @@ def load_policy(directory: Path, entry_point: str = "driver:Drive", weights_dir:
     if not ((directory / f"{module}.py").is_file() or (directory / module / "__init__.py").is_file()):
         raise FileNotFoundError(f"no {module} module in policy directory {directory}")
     if directory != _loaded_from:
-        for name in [m for m in sys.modules if m in ("inertia", "driver") or m.startswith("inertia.")]:
+        tops = {"inertia", "driver", module.split("/")[0]}  # and a custom entry point's own package
+        for name in [m for m in sys.modules if m.split(".")[0] in tops]:
             if not name.startswith("inertia.racesim"):  # shared, like the runner's
                 del sys.modules[name]
         sys.modules.pop("inertia", None)
