@@ -42,7 +42,7 @@ that car is, since the line crosses the road through a corner.
 - Follow: brake to keep 0.25 m + 0.25 s behind a car on the bot's current or planned path,
   planning on that car's corner speed rather than its current speed.
 - Pass: held up by a slower car, a bot picks a side with room once (the inside of the next
-  corner if both are open), moves out, and keeps that side until it is clear. A pass that isn't
+  corner if both are open), moves out, and keeps that side and that car until it is clear. A pass that isn't
   alongside after 6 s is given up for 2.5 s.
 - Alongside: a car level with a bot is a hard limit. The bot stays 0.5 m centre to centre on its
   own side, lifts if that leaves it no road, and drops back if squeezed between two cars. It
@@ -68,15 +68,12 @@ incident is judged for fault and adds a little damage (see [RACESIM.md](RACESIM.
 
 ## Status (7 cars, 3 laps with a pit stop each)
 
-One seed each on Spielberg, Monza, Suzuka, Hockenheim, Yas Marina and Sakhir: every car finishes,
-no car stops, leaves the road, touches a wall or touches another car. Spa
-and Norisring: three wall touches between them, all by a car passing next to the wall. With one
-car slowed to 5 m/s on Melbourne and Spielberg the field passes it with one or two contacts per
-race. Check: run a race with `on_tick` and print every new entry in `car.contacts` with both
-cars' recent state.
+One seed each on Spielberg, Monza, Suzuka, Spa and Norisring: every car finishes, and no car
+stops, leaves the road, touches a wall or touches another car. With one car slowed to 5 m/s on
+Melbourne and Spielberg the field passes it without contact. Check: run a race with `on_tick`
+and print every new entry in `car.contacts` with both cars' recent state.
 
 ## Next
 
-1. A bot passing next to a wall on a narrow road can still brush it (Spa, Norisring).
-2. On roads under about 1.4 m wide there is no room to pass a car in the middle of the road.
-3. Bots of the same level rarely pass each other; most passing is of a slower car.
+1. On roads under about 1.4 m wide there is no room to pass a car in the middle of the road.
+2. Bots of the same level rarely pass each other; most passing is of a slower car.

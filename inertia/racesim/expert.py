@@ -78,6 +78,7 @@ class Traffic:
     gap_m: float
     lateral_m: float
     speed: float
+    car: int = -1  # which car it is, so a pass stays on the car it started on
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ class Expert:
         self.lap = -1
         self.mistake_left_s = 0.0
         self.shift: float | None = None  # where we aim, as an offset from the racing line (m, + left)
+        self.pass_car = -1  # the car being passed
         self.pass_dir = 0.0  # side we are passing the car ahead on (+ left), 0 = not passing
         self.pass_s = 0.0
         self.pass_cooldown_s = 0.0
@@ -289,8 +291,12 @@ class Expert:
         free = target
         self.pass_cooldown_s = max(0.0, self.pass_cooldown_s - CONTROL_DT)
         ahead = [t for t in traffic if 0 < t.gap_m < 3 + 1.5 * speed]
-        # the car being passed: the nearest one level with us or just ahead
-        rival = min((t for t in traffic if -BODY_M - 0.3 < t.gap_m < 5), key=lambda t: abs(t.gap_m), default=None)
+        # the car being passed, while it is level with us or just ahead
+        rival = min(
+            (t for t in traffic if t.car == self.pass_car and -BODY_M - 0.3 < t.gap_m < 5),
+            key=lambda t: abs(t.gap_m),
+            default=None,
+        )
         if self.pass_dir:
             self.pass_s += CONTROL_DT
             if rival is None or rival.gap_m < -BODY_M - 0.2:
@@ -328,7 +334,7 @@ class Expert:
             target = min(target, limit)
             held_up = car.speed < free - 0.25 or car.speed < 0.6 * free
             if not self.pass_dir and not self.pass_cooldown_s and held_up and gap < 1.0 + 0.4 * speed:
-                self.pass_dir = self._pass_side(i, car, lo, hi, traffic)
+                self.pass_dir, self.pass_car = self._pass_side(i, car, lo, hi, traffic), car.car
                 self.pass_s = 0.0
         # never steer into a car that is level with us: stay on our side of it, a car's width away
         floor, ceiling = -math.inf, math.inf
@@ -347,7 +353,7 @@ class Expert:
                 target = min(target, max(0.85 * min(level), CRAWL_MPS))
             self.pass_dir = 0.0
         else:
-            desired = min(max(desired, floor), ceiling)  # the cars win over the road edges
+            desired = min(max(desired, floor), ceiling)
             if desired < lo - 0.1 or desired > hi + 0.1:  # no road left beside it: ease off and drop behind
                 target = min(target, max(0.9 * speed, CRAWL_MPS))
         behind = [t for t in traffic if -2.5 < t.gap_m < -BODY_M and t.speed > speed + 0.2]

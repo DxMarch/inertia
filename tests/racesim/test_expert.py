@@ -59,6 +59,17 @@ class ExpertTest(unittest.TestCase):
         expert.control(x, y, yaw, 3.0, 10.0, traffic=[car], lateral=car.lateral_m + 0.05)
         self.assertEqual(expert.pass_dir, -1.0)
 
+    def test_a_pass_stays_on_the_car_it_started_on(self):
+        g = self.track.geometry
+        expert = Expert(self.track, with_noise(BOT_SKILL, False))
+        right, left = g.width_at(10.0)
+        slow = Traffic(0.9, left - 0.2, 1.0, car=1)  # slower, hugging the left edge, just ahead of us
+        beside = Traffic(-0.4, -right + 0.2, 3.0, car=2)  # nearer along the track, in the other lane
+        x, y, yaw = g.point_at(10.0, slow.lateral_m + 0.05)
+        expert.control(x, y, yaw, 3.0, 10.0, traffic=[slow], lateral=slow.lateral_m + 0.05)
+        expert.control(x, y, yaw, 3.0, 10.0, traffic=[slow, beside], lateral=slow.lateral_m + 0.05)
+        self.assertEqual((expert.pass_dir, expert.pass_car), (-1.0, 1))
+
     def test_follows_a_slower_car_it_cannot_pass_without_stopping(self):
         g = self.track.geometry
         expert = Expert(self.track, with_noise(BOT_SKILL, False))

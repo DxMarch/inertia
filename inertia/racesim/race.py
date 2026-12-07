@@ -842,8 +842,8 @@ def _traffic_view(car: Car, other: Car, poses, speed: float, length: float, head
         along = dx * math.cos(heading) + dy * math.sin(heading)
         across = -dx * math.sin(heading) + dy * math.cos(heading)
         # track order still decides who is ahead, so two cars never both wait for each other
-        return Traffic(math.copysign(abs(along), gap), car.lateral + across, speed)
-    return Traffic(gap, other.lateral, speed)
+        return Traffic(math.copysign(abs(along), gap), car.lateral + across, speed, other.index)
+    return Traffic(gap, other.lateral, speed, other.index)
 
 
 def _contacts(cars: list[Car], agents, config: RaceConfig, now: float, length: float) -> None:
